@@ -25,7 +25,7 @@ body{{font-family:{FONT};color:{INK};direction:rtl;-webkit-print-color-adjust:ex
 .t{{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:23px;font-variant-numeric:tabular-nums}}
 .t th{{background:{MAR};color:#fff;font-weight:700;padding:11px 14px;text-align:right;font-size:21px}}
 .t td{{padding:8px 14px;border-top:1.5px solid {LINE}}}.t tr:nth-child(even) td{{background:#FBF8F3}}.t td.nm{{font-weight:700}}.t tr.tot td{{background:{SAND}!important;font-weight:900}}
-.t.sm{{font-size:20px}}.t.sm td{{padding:6px 12px}}.t.sm th{{font-size:18px;padding:8px 12px}}
+.t.sm{{font-size:20px}}.t.sm td{{padding:6px 12px}}.t.sm th{{font-size:18px;padding:8px 12px}}.t.xs td{{padding:3px 8px}}.t.xs th{{padding:5px 8px}}.t.xs .pill{{font-size:15px;padding:0 8px}}
 .note{{font-size:21px;color:{BRN};line-height:1.6}}
 .card{{background:#fff;border:2px solid {LINE};border-radius:18px;padding:22px 28px}}
 .h3{{font-size:30px;font-weight:900;color:{MAR}}}
