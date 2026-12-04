@@ -3,6 +3,8 @@ import json,os,subprocess,collections
 H=os.path.dirname(os.path.abspath(__file__));os.chdir(H)
 M=os.path.join(H,'..','monthly');J=json.load(open(f'{M}/m.json'))
 exec(open('lib.py').read())
+import plat as _p
+plat_bed=_p.getdoc('cost_settings/breakeven_detailed')
 G='#2E6B3A';AM='#B7791F';RD='#9B2C2C';BE=J['BE']
 N,O,PN,PO,ON,OO=J['N'],J['O'],J['PN'],J['PO'],J['ON'],J['OO']
 WD=['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد']
@@ -145,23 +147,67 @@ sl('المشتريات والمصروفات','فواتير منصة حباق و�
  f'<div class="row" style="gap:30px"><div class="col" style="flex:1"><div class="h3" style="font-size:24px">حسب المورد</div>{tbl(["المورد","المبلغ ر.س","الحصة"],sr,"t sm",18)}</div><div class="col" style="flex:1"><div class="h3" style="font-size:24px">حسب طريقة التسجيل في رواء</div>'+
  tbl(['النوع','المبلغ ر.س','الحصة'],[(a,f(b,2),pc(b/PN['total']*100,0)) for a,b in tg.most_common()],'t sm',19)+
  '<div class="card" style="font-size:19px;line-height:1.7">منذ 26 نوفمبر تُنقل كل فاتورة جديدة تلقائياً كل صباح: المواد الخام كفواتير شراء تدخل المخزون، والباقي مصروفات بتصنيفها (غاز، قرطاسية، ضيافة، صيانة). فاتورة النعناع (195 ر.س) لم تُنقل بقرار الإدارة.</div></div></div>')
-# 11 income statement
-def plr(a,b,c,d='',cls=''): return f'<div class="plr {cls}"><span>{a}</span><span style="display:flex;gap:34px"><span style="width:150px;text-align:left;color:{BRN}">{b}</span><span style="width:150px;text-align:left;color:{BRN}">{c}</span><span style="width:150px;text-align:left">{d}</span></span></div>'
-GM_A=N['NET']-ACT
+# 11 detailed income statement
+BED=plat_bed
+EMP=[('الرواتب الأساسية','bed-emp-salary'),('بدل السكن','bed-emp-housing'),('التأمينات الاجتماعية','bed-emp-gosi'),('مخصص الإجازات','bed-emp-leave'),('الشهادات الصحية','bed-emp-cert'),('رسوم الإقامات','bed-emp-iqama'),('التأمين الصحي','bed-emp-health'),('رخص العمل','bed-emp-worklic')]
+OCC=[('الإيجار','bed-op-rent'),('الكهرباء','bed-op-elec'),('الغاز','bed-op-gas'),('المياه','bed-op-water'),('الإنترنت والاتصالات','bed-op-internet')]
+OTH=[('التسويق والإعلان','bed-op-marketing'),('الصيانة','bed-op-maintain'),('النظافة','bed-op-clean'),('نظام نقاط البيع','bed-op-pos'),('رسوم حكومية وبلدية وسجل تجاري','')],[]
+v=lambda k:float(BED.get(k) or 0)
+GOV=v('bed-op-gov')+v('bed-op-municipal')+v('bed-op-cr')+v('bed-op-civil')
+APPS_N=NA/1.15;SHOP_N=N['NET']-APPS_N
+NETN=N['NET'];pp=lambda x:pc(x/NETN*100,1)
+rows=[];add=lambda a,b,cls='',o='':rows.append((a,b,cls,o))
+add('<b>الإيرادات</b>',None,'h')
+add('مبيعات المحل (نقد وشبكة) — صافي',SHOP_N);add('مبيعات تطبيقات التوصيل — صافي',APPS_N)
+add('صافي المبيعات (بعد ضريبة 15%: '+f(N['T']-NETN)+' ر.س)',NETN,'tot',O['NET'])
+add('<b>تكلفة المبيعات</b>',None,'h')
+add('مواد مستهلكة فعلياً من الجرد',A['pos']-A['waste'])
+add('هالك مسجل (لبنة تالفة)',A['waste'])
+add('مواد زادت بلا فاتورة — تقدير بالوصفات',TH_NEG)
+add('أصناف جاهزة للبيع (معمول، بسبوسة، تين، مياه)',RESALE)
+add('إجمالي تكلفة المبيعات',ACT,'tot',O['cogs_all'])
+add('مجمل الربح',NETN-ACT,'big',O['NET']-O['cogs_all'])
+EMPT=sum(v(k) for _,k in EMP);OCCT=sum(v(k) for _,k in OCC)
+add('<b>الإشغال والمرافق</b>',None,'h')
+for n,k in OCC: add(n,v(k))
+add('إجمالي الإشغال والمرافق',OCCT,'tot',OCCT)
+add('<b>تكاليف الموظفين</b>',None,'h')
+for n,k in EMP: add(n,v(k))
+add('إجمالي تكاليف الموظفين',EMPT,'tot',EMPT)
+add('<b>مصروفات تشغيلية وإدارية</b>',None,'h')
+for n,k in OTH[0]: add(n,v(k) if k else GOV)
+add('مصروفات تشغيلية أخرى',v('bed-op-other'))
+OPX=sum(v(k) for _,k in OTH[0] if k)+GOV+v('bed-op-other')
+add('إجمالي المصروفات التشغيلية والإدارية',OPX,'tot',OPX)
+TOTF=EMPT+OCCT+OPX
+add('إجمالي المصروفات التشغيلية',TOTF,'tot',TOTF)
+NETR=NETN-ACT-TOTF
+add('صافي الربح (الخسارة) التشغيلي',NETR,'fin',O['profit'])
+def fr(x): return '' if x is None else (f'<span class="neg">({f(abs(x))})</span>' if x<0 else f(x))
+def render(rs):
+    html=''
+    for a,b,cls,o in rs:
+        if cls=='h': html+=f'<tr><td colspan="4" style="background:{SAND};color:{MAR};font-weight:900;padding:4px 12px;font-size:18px">{a}</td></tr>';continue
+        sty='font-weight:900;background:#F7EFE6' if cls in('tot','big') else ''
+        if cls=='fin': sty='font-weight:900;background:'+MAR+';color:#fff'
+        neg=(not a.startswith('مبيعات')) and cls not in('big','fin') and not a.startswith('صافي المبيعات')
+        vv=fr(-b) if neg else fr(b);ov='' if o=='' else (fr(-o) if neg else fr(o))
+        if cls=='fin': vv=f'({f(abs(b))})' if b<0 else f(b);ov=f'({f(abs(o))})' if o<0 else f(o)
+        sty+=";padding:4px 12px";html+=f'<tr><td style="{sty}">{a}</td><td style="{sty};text-align:left">{vv}</td><td style="{sty};text-align:left">{pp(b) if b else ""}</td><td style="{sty};text-align:left;color:{"#fff" if cls=="fin" else BRN}">{ov}</td></tr>'
+    return f'<table class="t" style="font-size:18px;line-height:1.2"><tr><th>البند</th><th style="text-align:left">نوفمبر</th><th style="text-align:left">% الصافي</th><th style="text-align:left">أكتوبر*</th></tr>{html}</table>'
+cut=[i for i,r in enumerate(rows) if r[0]=='إجمالي الإشغال والمرافق'][0]+1
 need=BE*30*1.0
-sl('قائمة الدخل','صافي المبيعات − تكلفة المبيعات − التكاليف الثابتة الشهرية · نظري ومقابله الفعلي من الجرد · ر.س',f'<div class="row" style="gap:44px"><div class="col" style="flex:1.1"><div class="card" style="padding:26px 36px">'+
- plr('<b>البند</b>','<b>أكتوبر*</b>','<b>نوفمبر*</b>','<b>نوفمبر فعلي</b>')+plr('المبيعات شاملة الضريبة',f(O['T']),f(N['T']),f(N['T']))+plr('ضريبة القيمة المضافة (15%)',f(-(O['T']-O['NET'])),f(-(N['T']-N['NET'])),f(-(N['T']-N['NET'])))+plr('صافي المبيعات',f(O['NET']),f(N['NET']),f(N['NET']),'tot')+
- plr('تكلفة المبيعات',f(-O['cogs_all']),f(-N['cogs_all']),f(-ACT))+plr('مجمل الربح',f(GM_O),f(GM_N),f(GM_A),'tot')+plr('نسبة مجمل الربح',pc(GM_O/O['NET']*100,1),pc(GM_N/N['NET']*100,1),pc(GM_A/N['NET']*100,1))+
- plr('التكاليف الثابتة',f(-O['fixed']),f(-N['fixed']),f(-N['fixed']))+plr('صافي النتيجة',f'<span class="neg">{f(O["profit"])}</span>',f'<span class="neg">{f(N["profit"])}</span>',f'<span class="neg">{f(PROF_A)}</span>','fin')+'</div></div><div class="col" style="flex:.9">'+
- kp([('المبيعات اللازمة للتعادل',f(need),f'ر.س شهرياً ({f(BE)} يومياً)',MAR),('الفجوة الحالية',f(need-N['T']),f'ر.س شهرياً ≈ {f(gap)} يومياً',RD),('فواتير إضافية مطلوبة',f(gap/N['ticket']),'فاتورة يومياً بمتوسط الفاتورة الحالي',AM),('أو رفع متوسط الفاتورة إلى',f(BE/(N['INV']/N['ndays']),2),'ر.س بنفس عدد الفواتير',AM)],2)+
- '<div class="card" style="font-size:18px;line-height:1.65">* بالتكلفة النظرية من الوصفات. «نوفمبر فعلي» بتكلفة الجرد (جرد 31 أكتوبر + المشتريات − جرد 30 نوفمبر، مع تقدير المواد التي زادت بلا فاتورة). التكاليف الثابتة من دراسة نقطة التعادل (31,236 ر.س شهرياً) لحين اعتماد مسير الرواتب.</div></div></div>')
+sl('قائمة الدخل المفصلة — نوفمبر 2026','ر.س · صافي قبل الضريبة · تكلفة المبيعات من جرد 30 نوفمبر · المصروفات الشهرية من دراسة نقطة التعادل في المنصة',
+ f'<div class="row" style="gap:26px;flex:0"><div class="col" style="flex:1">{render(rows[:cut])}'+
+ f'<div class="card" style="font-size:15.5px;line-height:1.55;padding:12px 18px">* أكتوبر بتكلفة الوصفات (بدون جرد فعلي مقابل). المصروفات التشغيلية شهرية من دراسة نقطة التعادل لحين اعتماد مسير الرواتب والفواتير الفعلية. التعادل يحتاج {f(need)} ر.س مبيعات شهرياً ({f(BE)} يومياً).</div></div>'+
+ f'<div class="col" style="flex:1">{render(rows[cut:])}<div class="verdict" style="font-size:19px;padding:14px 22px;line-height:1.6">مجمل الربح <b>{pc((NETN-ACT)/NETN*100,1)}</b> · تكاليف الموظفين <b>{pc(EMPT/NETN*100,1)}</b> · الإيجار والمرافق <b>{pc(OCCT/NETN*100,1)}</b> · صافي النتيجة <b>{f(NETR)} ر.س ({pc(NETR/NETN*100,1)})</b></div></div></div>')
 # 12 cash control
 sl('الرقابة على النقدية','إيصالات استلام الإيرادات في المنصة مقابل النقد في التقفيلات',kp([('النقد في تقفيلات نوفمبر',f(ON['cash_tot'],2),f"ر.س · {ON['cash_sh']} وردية فيها نقد",MAR),('إيصالات الاستلام',f(ON['rec_tot'],2),f"ر.س · {ON['rec']} إيصالاً",G),('ورديات بدون إيصال',str(ON['nore']),f"بمبلغ {f(ON['nore_cash'],2)} ر.س · أكتوبر {OO['nore']}",RD),('نسبة التغطية',pc((ON['cash_sh']-ON['nore'])/ON['cash_sh']*100,0),f"من ورديات النقد · أكتوبر {pc((OO['cash_sh']-OO['nore'])/OO['cash_sh']*100,0)}",G)])+
  f'<div class="row" style="gap:28px"><div class="card" style="flex:1;font-size:21px;line-height:1.75"><b style="color:{MAR}">النقد يتراجع:</b> النقد في التقفيلات {f(ON["cash_tot"])} ر.س مقابل {f(OO["cash_tot"])} في أكتوبر ({ch(ON["cash_tot"],OO["cash_tot"])}) — اتجاه إيجابي للرقابة لأن 93% من المبيعات شبكة.</div><div class="card" style="flex:1;font-size:21px;line-height:1.75"><b style="color:{RD}">المطلوب:</b> إيصال استلام لكل وردية فيها نقد في نفس اليوم، خصوصاً ورديات الليل (كل الورديات الناقصة ليلية). المطابقة اليومية تنبّه بها صباح كل يوم.</div><div class="card" style="flex:1;font-size:21px;line-height:1.75"><b style="color:{AM}">تقفيلات الشهر:</b> {ON["closings"]} تقفيلاً لـ 30 يوماً (المتوقع 60: ظهر وليل). صُحّح تاريخ تقفيلات الليل المسجلة بعد منتصف الليل تلقائياً.</div></div>')
 # 13 operations
 hr=[(e.get('name') or '',e.get('position') or '',e.get('iqamaExpiry') or 'غير مسجل',e.get('healthCardExpiry') or '') for e in J['HR']]
-sl('التشغيل والرقابة الميدانية','النماذج التشغيلية والزيارات والموارد البشرية كما هي مسجلة في المنصة',kp([('نماذج الورديات',str(ON['dr']),f"نموذجاً في {ON['dr_days']} أيام فقط · أكتوبر {OO['dr']} في {OO['dr_days']} يوماً",RD),('نسبة إنجاز البنود',pc(ON['dr_avg'],0),'عند تعبئة النموذج',G),('تقارير الزيارات الموثقة',str(ON['vis']),f"في المنصة · أكتوبر {OO['vis']}",AM),('موظفون مسجلون',str(len(J['HR'])),'في ملف الموارد البشرية بالمنصة',AM)])+
- f'<div class="row" style="gap:28px"><div class="col" style="flex:1"><div class="h3" style="font-size:24px">الزيارات الموثقة في نوفمبر</div>{tbl(["التاريخ","القائم بالزيارة","الحالة"],[(a,b,pill("مرفوع","ok")) for a,b,c in sorted(ON["vis_list"])],"t sm",19)}<div class="card" style="font-size:18px;line-height:1.6">إلى جانب زيارات المتابعة الإشرافية والمالية لـ أ. حاتم عطية (2–3 أسبوعياً) التي لا تُسجل كلها في المنصة — يُوصى بتوثيق كل زيارة.</div></div>'+
+sl('التشغيل والرقابة الميدانية','النماذج التشغيلية والموارد البشرية كما هي مسجلة في المنصة',kp([('نماذج الورديات',str(ON['dr']),f"نموذجاً في {ON['dr_days']} أيام فقط · أكتوبر {OO['dr']} في {OO['dr_days']} يوماً",RD),('نسبة إنجاز البنود',pc(ON['dr_avg'],0),'عند تعبئة النموذج',G),('تقفيلات الشهر',str(ON['closings']),'تقفيلاً لـ 30 يوماً (المتوقع 60)',AM),('موظفون مسجلون',str(len(J['HR'])),'في ملف الموارد البشرية بالمنصة',AM)])+
+ f'<div class="row" style="gap:28px">'+
  f'<div class="col" style="flex:1.1"><div class="h3" style="font-size:24px">تنبيهات الموارد البشرية</div>{tbl(["الموظف","الوظيفة","انتهاء الإقامة","انتهاء الشهادة الصحية"],hr,"t sm",18)}<div class="card" style="font-size:18px;line-height:1.6;border-color:{RD}"><b style="color:{RD}">عاجل:</b> التواريخ المسجلة منتهية — يجب تحديث الإقامات والشهادات الصحية في المنصة، وإضافة الموظفين غير المسجلين (أحمد الأحمري، أيوب) لتعمل تنبيهات الانتهاء.</div></div></div>')
 # 14 achievements
 ach=[('ربط المنصة برواء','نقل الوصفات والمواد الخام بوحدات موحدة، وربط كل مادة بمنتجها في رواء.',G),('نقل الفواتير آلياً','كل فواتير نوفمبر ('+str(PN['synced'])+') منقولة لرواء: فواتير شراء PO-3 إلى PO-12 ومصروفات حتى Exp-27، بدون معلّق.',G),
