@@ -5509,6 +5509,7 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
       <select id="nu-role">
         <option value="branch_manager">مدير الفرع</option>
         <option value="cashier">الكاشير</option>
+        <option value="shift_supervisor">مشرف وردية</option>
         <option value="visit_supervisor">مشرف الزيارة التشغيلية</option>
         <option value="store_manager">مسؤول المخازن</option>
         <option value="hr_manager">مسؤول الموارد البشرية</option>
@@ -5561,6 +5562,7 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
       <select id="eu-role">
         <option value="branch_manager">مدير الفرع</option>
         <option value="cashier">الكاشير</option>
+        <option value="shift_supervisor">مشرف وردية</option>
         <option value="visit_supervisor">مشرف الزيارة التشغيلية</option>
         <option value="store_manager">مسؤول المخازن</option>
         <option value="hr_manager">مسؤول الموارد البشرية</option>
@@ -5598,6 +5600,7 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
 var PERMS = {
   branch_manager: ['plan90','dashboard','opening','closing','cashier','custody','visit','vreports','purchase','purchase-system','production','users','auditlog','reports','salesreport','custodyreport','opreports','hr-employees','hr-payroll','hr-eval','hr-advances','hr-violations','hr-schedule-dining','hr-schedule-kitchen','forms','finance','backup','revenue-receipt','costcards','breakeven','menu','monthlyreports','cashreceipts','accounting','inventory','fdash','forecast','expenses','maintenance','muni-guide','gov-fines','delivery-settle','menu-eng','doc-expiry'],
   cashier: ['dashboard','opening','closing','cashier','custody','forms','revenue-receipt','maintenance'],
+  shift_supervisor: ['dashboard','opening','closing','cashier','custody','forms','revenue-receipt','maintenance','opreports'],
   visit_supervisor: ['visit','vreports','hr-violations','maintenance','muni-guide','gov-fines'],
   store_manager: ['dashboard','inventory','purchase','production','forecast','maintenance'],
   hr_manager: ['dashboard','hr-employees','hr-payroll','hr-eval','hr-advances','hr-violations','hr-schedule-dining','hr-schedule-kitchen','doc-expiry'],
@@ -5610,6 +5613,7 @@ var ROLE_NAMES = {
   owner_viewer:'مالك — مشاهدة فقط',
   branch_manager:'مدير الفرع',
   cashier:'الكاشير',
+  shift_supervisor:'مشرف وردية',
   visit_supervisor:'مشرف الزيارة التشغيلية',
   store_manager:'مسؤول المخازن',
   hr_manager:'مسؤول الموارد البشرية',
@@ -5621,6 +5625,7 @@ var ROLE_HINTS = {
   owner_viewer:'يرى كل الصفحات والبيانات (بما فيها الرواتب والحسابات) دون أي إضافة أو تعديل أو حذف',
   branch_manager:'سيحصل على صلاحيات كاملة: الفتح، الغلق، الكاشير، الزيارات، المشتريات، التقارير، وإدارة المستخدمين',
   cashier:'سيحصل على صلاحيات: مهام الفتح، مهام الغلق، وتقفيل الكاشير فقط',
+  shift_supervisor:'سيحصل على صلاحيات: مهام الفتح والغلق وتقفيل الكاشير والعهد والنماذج والصيانة + تقارير الورديات',
   visit_supervisor:'سيحصل على صلاحيات: نموذج الزيارة، تقارير الزيارات، تسجيل مخالفات الموظفين، وطلبات الصيانة، ودليل المخالفات البلدية وتسجيل غرامات الجهات الحكومية فقط',
   store_manager:'سيحصل على صلاحيات: المخزون (الأرصدة، الوارد والصرف والهالك، استلام فواتير الشراء، الجرد) + طلبات المشتريات وطلبات الإنتاج',
   hr_manager:'سيحصل على صلاحيات: سجل الموظفين، مسير الرواتب، تقييم الموظفين، واعتماد جزاء المخالفات وفق اللائحة',
@@ -5675,6 +5680,7 @@ var PX_KEYS={};PERM_CATALOG.forEach(function(g){g.items.forEach(function(i){PX_K
 // الصلاحيات التي يمنحها كل دور افتراضيًا إلى جانب صفحاته (PERMS)
 var ROLE_CAPS={
   cashier:['edit:ops'],
+  shift_supervisor:['edit:ops'],
   visit_supervisor:['add:violation'],
   owner_viewer:[],
   store_manager:['edit:purchases','edit:forecast','edit:requests','edit:inventory','draft:count','approve:count'],
@@ -6301,7 +6307,7 @@ var DEFAULT_CASHIER_NAMES = ["الكاشير","مها","حاتم","عبدالل�
 
 function loadCashierNames(){
   // جلب الكاشيرين من users (role: cashier) + الأسماء الإضافية من cashier_names + الأسماء الافتراضية
-  var fromUsers = USERS_CACHE.filter(function(u){return u.role==='cashier';}).map(function(u){return u.name;});
+  var fromUsers = USERS_CACHE.filter(function(u){return u.role==='cashier'||u.role==='shift_supervisor';}).map(function(u){return u.name;});
   return RC.get(db.collection('cashier_names')).then(function(snap){
     var fromCollection = [];
     snap.forEach(function(doc){
@@ -12562,7 +12568,7 @@ function printCustodyReport(){
 // NOTIFICATIONS SYSTEM
 // ===========================
 function checkNotifications(){
-  if(!CU||CU.role==='cashier')return;
+  if(!CU||CU.role==='cashier'||CU.role==='shift_supervisor')return;
   var warnings=[];
   // Check document expiry
   if(typeof _employees!=='undefined'&&_employees.length>0){
@@ -22345,7 +22351,7 @@ var I18N = {
 'التكاليف الثابتة الشهرية':'Monthly Fixed Costs','إضافة بند ثابت':'Add Fixed Item','البند':'Item','المبلغ الشهري (﷼)':'Monthly Amount (SAR)','مزيج المبيعات (من الوصفات المحفوظة)':'Sales Mix (from saved recipes)','النتائج':'Results','إجمالي التكاليف الثابتة / شهر':'Total Fixed Costs / Month','هامش المساهمة المرجّح %':'Weighted CM %','نقطة التعادل (﷼ / شهر)':'Break-Even (SAR / Month)','هامش الأمان %':'Margin of Safety %','حفظ بيانات نقطة التعادل':'Save Break-Even Data','طباعة التقرير':'Print Report','الإيراد الشهري الفعلي (صافي — اختياري لحساب هامش الأمان)':'Actual Monthly Net Revenue (optional — for safety margin)','الصنف':'Item','السعر الصافي':'Net Price','التكلفة المتغيرة':'Variable Cost','هامش المساهمة':'Contribution Margin','الكمية الشهرية':'Monthly Qty','إيراد الصنف':'Item Revenue',
 'حفظ':'Save','إلغاء':'Cancel','تعديل':'Edit','حذف':'Delete','طباعة':'Print','بحث':'Search','إغلاق':'Close','إرسال':'Send','تحديث':'Refresh','تطبيق':'Apply','تحميل':'Load','إضافة':'Add','عرض التقرير':'View Report','توليد التقرير':'Generate Report','حفظ التعديلات':'Save Changes','حفظ التعديل':'Save Edit','إعادة تعيين':'Reset','تحديد الكل':'Select All','إلغاء الكل':'Deselect All','مسح':'Clear','استرجاع':'Restore',
 'اليوم':'Today','أمس':'Yesterday','آخر 7 أيام':'Last 7 Days','هذا الشهر':'This Month','الشهر الماضي':'Last Month','آخر 3 شهور':'Last 3 Months','هذا الأسبوع':'This Week','هذه السنة':'This Year','مخصص':'Custom','الكل':'All','من تاريخ':'From Date','إلى تاريخ':'To Date','التاريخ':'Date','الشهر':'Month','السنة':'Year','الأسبوع':'Week','الوقت':'Time','تحديد الفترة':'Select Period',
-'مدير الفرع':'Branch Manager','الكاشير':'Cashier','مشرف الزيارة التشغيلية':'Operational Visit Supervisor','مسؤول المخازن':'Store Manager','مسؤول الموارد البشرية':'HR Manager','مندوب المشتريات':'Purchases Rep','المحاسب':'Accountant','كاشير':'Cashier','مشرف':'Supervisor','مدير فرع':'Branch Manager',
+'مدير الفرع':'Branch Manager','الكاشير':'Cashier','مشرف وردية':'Shift Supervisor','مشرف الزيارة التشغيلية':'Operational Visit Supervisor','مسؤول المخازن':'Store Manager','مسؤول الموارد البشرية':'HR Manager','مندوب المشتريات':'Purchases Rep','المحاسب':'Accountant','كاشير':'Cashier','مشرف':'Supervisor','مدير فرع':'Branch Manager',
 'إجمالي المبيعات':'Total Sales','إجمالي النقدي':'Total Cash','إجمالي الإلكتروني':'Total Electronic','النقدي':'Cash','الإلكتروني':'Electronic','نقدي':'Cash','بنكي':'Bank','نقد':'Cash','تحويل بنكي':'Bank Transfer','آجل':'Credit','مختلط':'Mixed','نقد + تحويل':'Cash + Transfer','إيداع بنكي':'Bank Deposit','إيرادات أخرى':'Other Income','توزيع طرق الدفع':'Payment Methods Distribution','عدد التقافيل':'Closings Count','متوسط التقفيل':'Average Closing','آخر التقافيل':'Latest Closings','آخر الأنشطة':'Latest Activities','مبيعات آخر 7 أيام':'Last 7 Days Sales','أداء الكاشيرين في الشهر':'Cashiers Monthly Performance','التقافيل':'Closings','تقافيل الكاشير':'Cashier Closings',
 'الموظف':'Employee','اسم الموظف':'Employee Name','الاسم الكامل':'Full Name','الاسم بالكامل':'Full Name','الجنسية':'Nationality','الجوال':'Mobile','رقم الجوال':'Mobile No.','البريد':'Email','الفئة':'Category','الفرع':'Branch','القسم':'Section','النوع':'Type','الحالة الوظيفية':'Employment Status','المسمى الوظيفي *':'Job Title *','الراتب الأساسي':'Basic Salary','بدل سكن':'Housing Allowance','بدل نقل':'Transport Allowance','بدل هاتف':'Phone Allowance','بدلات أخرى':'Other Allowances','مكافآت':'Bonuses','إضافي':'Overtime','خصم المخالفات':'Violation Deduction','⚠️ خصم المخالفات':'⚠️ Violation Deduction','🎁 مكافآت':'🎁 Bonuses','⏱️ الإضافي (أوفر تايم)':'⏱️ Overtime','خصومات أخرى':'Other Deductions','إجمالي الرواتب':'Total Payroll','إجمالي الموظفين':'Total Employees','قائمة الموظفين':'Employees List','تاريخ التعيين':'Hire Date','نشط':'Active','منتهي الخدمة':'Terminated','منتهي':'Ended','إجازة':'On Leave',
 'المورد':'Supplier','الموردون':'Suppliers','اسم المورد *':'Supplier Name *','رقم الفاتورة *':'Invoice No. *','تاريخ الفاتورة *':'Invoice Date *','الفواتير':'Invoices','فواتير مشتريات':'Purchase Invoices','المبلغ قبل الضريبة (ر.س) *':'Amount before VAT (SAR) *','الضريبة (محسوبة)':'VAT (calculated)','الإجمالي مع الضريبة':'Total incl. VAT','ضريبية':'VAT Invoice','غير ضريبية':'Non-VAT','سداد':'Payment','سداد جزئي':'Partial Payment','مسدد بالكامل':'Fully Paid','غير مسدد':'Unpaid','طريقة السداد':'Payment Method','المدفوعات':'Payments','لوحة المشتريات':'Purchases Dashboard','كشف حساب مورد':'Supplier Statement','إضافة مورد جديد':'Add New Supplier','إضافة فاتورة شراء جديدة':'Add New Purchase Invoice','أصناف الفاتورة':'Invoice Items','إضافة صنف':'Add Item','الأسعار المدخلة:':'Entered prices:','قبل الضريبة':'Before VAT','شاملة الضريبة':'VAT inclusive','المادة الخام':'Raw Material','الكمية (عبوات)':'Qty (packs)','سعر العبوة':'Pack Price','السعر السابق / التغير':'Previous / Change','تحديث التكلفة':'Update Cost','عدد الأصناف':'Items','آخر شراء':'Last Purchase','مادة جديدة':'New Material','مربوطة بالمواد الخام':'Linked to raw materials',
@@ -25837,29 +25843,34 @@ function sdbPrimary(s){
 function sdbIsPayday(s){var d=+s.slice(8);return d>=27||d<=3;}
 
 /* ---------------- تحميل البيانات ---------------- */
+function sdbApplyCash(snap){
+  var by={};
+  snap.forEach(function(doc){
+    var d=doc.data();if(!d||!d.date)return;
+    var x=by[d.date]||(by[d.date]={net:0,grand:0,opening:0,cash:0,cards:0,delivery:0,myTable:0,transfer:0,other:0,returns:0,disc:0,voidA:0,walk:0,unpaid:0,shifts:0});
+    var opening=sdbNum(d.cashOpening),grand=sdbNum(d.grandTotal);
+    x.grand+=grand;x.opening+=opening;x.net+=Math.max(0,grand-opening);
+    x.cash+=sdbNum(d.cashSales);x.cards+=sdbNum(d.mada)+sdbNum(d.visa)+sdbNum(d.masterCard);
+    x.delivery+=sdbNum(d.ninja)+sdbNum(d.gulf)+sdbNum(d.hungerStation)+sdbNum(d.jahez)+sdbNum(d.chefz)+sdbNum(d.otherApp)+sdbNum(d.keeta);
+    x.myTable+=sdbNum(d.myTable);x.transfer+=sdbNum(d.transfer);x.other+=sdbNum(d.otherIncome);
+    x.returns+=sdbNum(d.returns);x.disc+=sdbNum(d.discount);x.voidA+=sdbNum(d.voidAmount);
+    x.walk+=sdbNum(d.walkoutAmount)||sdbNum(d.accounting&&d.accounting.walkoutAmount);
+    x.unpaid+=sdbNum(d.unpaidAmount);x.shifts++;
+  });
+  SDB.byDate=by;
+  return snap;
+}
 function sdbLoad(){
   if(SDB.loaded)return Promise.resolve();
   if(SDB.loading)return SDB.loading;
+  // تقافيل الكاشير أولاً: «المبيعات جاهزة» (SDB.cashP) قبل بقية المصادر فيرسم العرض التدريجي مؤشرات المبيعات دون انتظار الفواتير والمصروفات
+  SDB.cashP=SDCache.snap('cashier_reports').then(sdbApplyCash);
   SDB.loading=Promise.all([
-    SDCache.snap('cashier_reports'),
+    SDB.cashP,
     SDCache.snap('purchases_invoices').catch(function(){return null;}),
     RC.get(db.collection('hr_payroll')).catch(function(){return null;}),
     RC.get(db.collection('expenses')).catch(function(){return null;})
   ]).then(function(r){
-    var by={};
-    r[0].forEach(function(doc){
-      var d=doc.data();if(!d||!d.date)return;
-      var x=by[d.date]||(by[d.date]={net:0,grand:0,opening:0,cash:0,cards:0,delivery:0,myTable:0,transfer:0,other:0,returns:0,disc:0,voidA:0,walk:0,unpaid:0,shifts:0});
-      var opening=sdbNum(d.cashOpening),grand=sdbNum(d.grandTotal);
-      x.grand+=grand;x.opening+=opening;x.net+=Math.max(0,grand-opening);
-      x.cash+=sdbNum(d.cashSales);x.cards+=sdbNum(d.mada)+sdbNum(d.visa)+sdbNum(d.masterCard);
-      x.delivery+=sdbNum(d.ninja)+sdbNum(d.gulf)+sdbNum(d.hungerStation)+sdbNum(d.jahez)+sdbNum(d.chefz)+sdbNum(d.otherApp)+sdbNum(d.keeta);
-      x.myTable+=sdbNum(d.myTable);x.transfer+=sdbNum(d.transfer);x.other+=sdbNum(d.otherIncome);
-      x.returns+=sdbNum(d.returns);x.disc+=sdbNum(d.discount);x.voidA+=sdbNum(d.voidAmount);
-      x.walk+=sdbNum(d.walkoutAmount)||sdbNum(d.accounting&&d.accounting.walkoutAmount);
-      x.unpaid+=sdbNum(d.unpaidAmount);x.shifts++;
-    });
-    SDB.byDate=by;
     SDB.invoices=[];
     if(r[1])r[1].forEach(function(doc){var d=doc.data();if(d&&d.date&&!(d.isOpeningBalance===true||d.type==='opening'||d.invType==='opening'))SDB.invoices.push({date:d.date,total:sdbNum(d.total),vat:sdbNum(d.vat)});});
     SDB.expenses=[];SDB.expOK=!!r[3];
@@ -25868,7 +25879,7 @@ function sdbLoad(){
     if(r[2])r[2].forEach(function(doc){var d=doc.data();if(d)SDB.payroll.push({year:+d.year||0,month:+d.month||0,total:sdbNum(d.grandTotal)});});
     SDB.loaded=true;SDB.model=null;
   });
-  SDB.loading.catch(function(){SDB.loading=null;});
+  SDB.loading.catch(function(){SDB.loading=null;SDB.cashP=null;});
   return SDB.loading;
 }
 function sdbDates(){return Object.keys(SDB.byDate).sort();}
@@ -26056,7 +26067,8 @@ function sdbRender(){
   var vs=pSame>0?(R.net-pSame)/pSame*100:NaN;
   var h='';
   // الشريط العلوي
-  var proj=null,mdl=sdbModel();
+  var pend=!SDB.loaded;   // رسم تدريجي: المبيعات وصلت والمشتريات/المصروفات/الرواتب لم تصل بعد
+  var proj=null,mdl=pend?null:sdbModel();
   if(isCur&&mdl){proj=R.netGross;for(var d=elapsed+1;d<=dim;d++){var s=m+'-'+String(d).padStart(2,'0');proj+=sdbPredict(mdl.M,s);}proj*=vk;}
   h+='<div class="sdb-ban"><b>'+sdbMonthLabel(m)+'</b>: صافي المبيعات (بدون ضريبة · تقديري) <b>'+sdbN(R.net)+' ﷼</b> في '+R.n+' يوم تشغيل'
     +(isFinite(vs)?' — '+(vs>=0?'<span class="sdb-g">أعلى':'<span class="sdb-r">أقل')+' بـ '+sdbPct(Math.abs(vs)).replace('+','')+'</span> من نفس الفترة في '+sdbMonthLabel(pm):'')
@@ -26068,10 +26080,10 @@ function sdbRender(){
     +sdbKpi('متوسط يوم التشغيل',sdbN(daysAvg)+' ﷼',pAvg>0?'السابق: '+sdbN(pAvg)+' ﷼ · '+sdbPct((daysAvg-pAvg)/pAvg*100):'')
     +sdbKpi('أفضل يوم',R.best?sdbN(R.best.v)+' ﷼':'—',R.best?R.best.s+' · '+SDB_DOW[sdbWd(R.best.s)]:'')
     +sdbKpi('أضعف يوم',R.worst?sdbN(R.worst.v)+' ﷼':'—',R.worst?R.worst.s+' · '+SDB_DOW[sdbWd(R.worst.s)]:'')
-    +(FDP.sec('purch')?sdbKpi('المشتريات (فواتير، بدون ضريبة)',sdbN(R.purchEx)+' ﷼',R.net>0?'نسبتها من المبيعات '+(R.purchEx/R.net*100).toFixed(1)+'% · '+R.purchN+' فاتورة':R.purchN+' فاتورة'):'')
-    +(FDP.sec('pay')?sdbKpi('الرواتب (المسير)',SDB.payrollOK?(R.payN?sdbN(R.pay)+' ﷼':'لا مسير'):'غير متاح لصلاحيتك',SDB.payrollOK&&R.payN&&R.net>0?'نسبتها من المبيعات '+(R.pay/R.net*100).toFixed(1)+'%':''):'')
-    +(FDP.sec('exp')?sdbKpi('المصروفات (شاشة المصروفات)',SDB.expOK?sdbN(R.exp)+' ﷼':'غير متاح لصلاحيتك',SDB.expOK&&R.net>0?'نسبتها من المبيعات '+(R.exp/R.net*100).toFixed(1)+'% · '+R.expN+' سجل':''):'')
-    +((FDP.sec('purch')&&FDP.sec('exp'))?sdbKpi('المبيعات بعد المشتريات والمصروفات',sdbN(R.net-R.purchEx-R.exp)+' ﷼','تقريبي: مبيعات وفواتير بدون ضريبة، قبل الرواتب (والعهد غير المسجّلة في شاشة المصروفات)',R.net-R.purchEx-R.exp>=0?'#1B5E20':'#B71C1C'):'')
+    +(FDP.sec('purch')?(pend?sdbKpi('المشتريات (فواتير، بدون ضريبة)','⏳','جارٍ التحميل...'):sdbKpi('المشتريات (فواتير، بدون ضريبة)',sdbN(R.purchEx)+' ﷼',R.net>0?'نسبتها من المبيعات '+(R.purchEx/R.net*100).toFixed(1)+'% · '+R.purchN+' فاتورة':R.purchN+' فاتورة')):'')
+    +(FDP.sec('pay')?(pend?sdbKpi('الرواتب (المسير)','⏳','جارٍ التحميل...'):sdbKpi('الرواتب (المسير)',SDB.payrollOK?(R.payN?sdbN(R.pay)+' ﷼':'لا مسير'):'غير متاح لصلاحيتك',SDB.payrollOK&&R.payN&&R.net>0?'نسبتها من المبيعات '+(R.pay/R.net*100).toFixed(1)+'%':'')):'')
+    +(FDP.sec('exp')?(pend?sdbKpi('المصروفات (شاشة المصروفات)','⏳','جارٍ التحميل...'):sdbKpi('المصروفات (شاشة المصروفات)',SDB.expOK?sdbN(R.exp)+' ﷼':'غير متاح لصلاحيتك',SDB.expOK&&R.net>0?'نسبتها من المبيعات '+(R.exp/R.net*100).toFixed(1)+'% · '+R.expN+' سجل':'')):'')
+    +((FDP.sec('purch')&&FDP.sec('exp'))?(pend?sdbKpi('المبيعات بعد المشتريات والمصروفات','⏳','جارٍ التحميل...'):sdbKpi('المبيعات بعد المشتريات والمصروفات',sdbN(R.net-R.purchEx-R.exp)+' ﷼','تقريبي: مبيعات وفواتير بدون ضريبة، قبل الرواتب (والعهد غير المسجّلة في شاشة المصروفات)',R.net-R.purchEx-R.exp>=0?'#1B5E20':'#B71C1C')):'')
     +FDP.ticketKpi(m,vk)
     +'</div>';
   // يومي
@@ -28705,7 +28717,8 @@ FCC.ensureCfg=function(){
 };
 if(typeof sdbLoad==='function'){
   var _sdbLoad=sdbLoad;
-  window.sdbLoad=function(){return FCC.ensureCfg().then(function(){return _sdbLoad();});};
+  // إعدادات التنبؤ والقراءات الأساسية معاً (كانت متسلسلة: رحلة شبكة كاملة قبل أول قراءة)؛ الوعد يكتمل بعد الاثنين كما قبل
+  window.sdbLoad=function(){var p=_sdbLoad();return Promise.all([FCC.ensureCfg(),p]).then(function(){});};
 }
 
 function reset(){SFI.model=null;SFI.bt=null;if(typeof SDB!=='undefined')SDB.model=null;}
@@ -34754,25 +34767,58 @@ FDP.exView=function(R,vk){
 };
 // متوسط الفاتورة: يظهر فقط إن وُجد حقل txCount في تقفيل الكاشير (يضيفه نموذج التقفيل)
 FDP.ticketKpi=function(m,vk){
-  if(!FDP.loaded)return '';
+  if(!FDP.salesReady&&!FDP.loaded)return '';
   var tx=0,sales=0,n=0;
   Object.keys(FDP.cashDay).forEach(function(d){if(d.slice(0,7)!==m)return;var x=FDP.cashDay[d];if(x.tx>0){tx+=x.tx;sales+=x.net*vk;n++;}});
   if(!(tx>0))return '';
   return sdbKpi('متوسط الفاتورة (بدون ضريبة)',sdbN(sales/tx,2)+' ﷼',sdbN(tx/n)+' عملية يوميًا ('+n+' يومًا مسجّلًا) · تقديري');
 };
 
-/* ---- التحميل ---- */
+/* ---- التحميل ----
+   مرحلتان (سرعة أول ظهور للوحة): FDP.loadCore = ما يحتاجه «ملخص الشهر» فقط (تقافيل الكاشير + الفواتير + الرواتب + المصروفات + نسبة الضريبة)،
+   ثم FDP.load = البقية (fc_daily ≈400 وثيقة كبيرة، الوصفات والمكوّنات، حاسبة التعادل) التي لا تحتاجها إلا التبويبات الأخرى.
+   المجموعات والقراءات نفسها تماماً؛ الفرق في الترتيب (الثقيل بعد أول ظهور) وفي التوازي (لا انتظار متسلسل بين قراءات مستقلة). */
+FDP.loadCore=function(){
+  if(FDP.coreLoaded)return Promise.resolve();
+  if(FDP.coreLoading)return FDP.coreLoading;
+  // وثيقة الضريبة الصغيرة تُطلب قبل المجموعات الكبيرة: قناة Firestore تخدم الطلبات بترتيب وصولها، فلو جاءت بعدها لانتظرت تنزيلها كلها (قيس: 5.3ث بدل <3ث)
+  var accP=RC.getDoc(db.collection('acc_settings').doc('main')).catch(function(){return null;});
+  var all=sdbLoad();   // يبدأ القراءات الأربع معاً (تقافيل الكاشير أولاً) وفي التوازي مع إعدادات التنبؤ؛ SDB.cashP = «المبيعات جاهزة»
+  var cashP=SDB.loaded?Promise.resolve():(SDB.cashP||all);
+  FDP.salesP=Promise.all([
+    cashP,
+    accP,
+    SDCache.snap('cashier_reports').catch(function(){return null;})
+  ]).then(function(r){
+    FDP.vatRate=15;FDP.vatSrc='default';
+    if(r[1]&&r[1].exists&&r[1].data().vatRate!=null&&isFinite(+r[1].data().vatRate)){FDP.vatRate=+r[1].data().vatRate;FDP.vatSrc='acc';}
+    FDP.cashDay={};
+    if(r[2])r[2].forEach(function(doc){
+      var d=doc.data();if(!d||!d.date)return;
+      var x=FDP.cashDay[d.date]||(FDP.cashDay[d.date]={tx:0,net:0});
+      x.tx+=parseInt(d.txCount,10)||0;x.net+=Math.max(0,num(d.grandTotal)-num(d.cashOpening));
+    });
+    FDP.reset();FDP.salesReady=true;
+  });
+  FDP.coreLoading=Promise.all([all,FDP.salesP]).then(function(){FDP.reset();FDP.coreLoaded=true;});
+  FDP.coreLoading.catch(function(){FDP.coreLoading=null;FDP.salesP=null;});
+  return FDP.coreLoading;
+};
+/* «المبيعات جاهزة»: مؤشرات المبيعات (بلا المشتريات/المصروفات/الرواتب) قبل اكتمال بقية المصادر الأساسية */
+FDP.loadSales=function(){
+  if(FDP.coreLoaded)return Promise.resolve();
+  FDP.loadCore();
+  return FDP.salesP||FDP.coreLoading||Promise.resolve();
+};
 FDP.load=function(){
   if(FDP.loaded)return Promise.resolve();
   if(FDP.loading)return FDP.loading;
-  FDP.loading=sdbLoad().then(function(){
+  FDP.loading=FDP.loadCore().then(function(){
     return Promise.all([
       SDCache.snap('fc_daily').catch(function(){return null;}),
       RC.get(db.collection('fc_meta')).catch(function(){return null;}),
       ccEnsureLoaded().then(function(){return true;}).catch(function(){return false;}),
-      db.collection('cost_settings').doc('breakeven_detailed').get().catch(function(){return 'err';}),
-      RC.getDoc(db.collection('acc_settings').doc('main')).catch(function(){return null;}),
-      SDCache.snap('cashier_reports').catch(function(){return null;})
+      db.collection('cost_settings').doc('breakeven_detailed').get().catch(function(){return 'err';})
     ]);
   }).then(function(r){
     FDP.days={};
@@ -34792,21 +34838,13 @@ FDP.load=function(){
       try{sfiIndexRecipes();}catch(e){}
     }
     FDP.beErr=(r[3]==='err');FDP.beDoc=(r[3]&&r[3]!=='err'&&r[3].exists)?r[3].data():null;
-    FDP.vatRate=15;FDP.vatSrc='default';
-    if(r[4]&&r[4].exists&&r[4].data().vatRate!=null&&isFinite(+r[4].data().vatRate)){FDP.vatRate=+r[4].data().vatRate;FDP.vatSrc='acc';}
-    FDP.cashDay={};
-    if(r[5])r[5].forEach(function(doc){
-      var d=doc.data();if(!d||!d.date)return;
-      var x=FDP.cashDay[d.date]||(FDP.cashDay[d.date]={tx:0,net:0});
-      x.tx+=parseInt(d.txCount,10)||0;x.net+=Math.max(0,num(d.grandTotal)-num(d.cashOpening));
-    });
     FDP.reset();FDP.loaded=true;
   });
   FDP.loading.catch(function(){FDP.loading=null;});
   return FDP.loading;
 };
 FDP.reset=function(){memo={};costMemo={};FDP.ver++;};
-FDP.invalidate=function(){FDP.loaded=false;FDP.loading=null;FDP.reset();};
+FDP.invalidate=function(){FDP.loaded=false;FDP.loading=null;FDP.coreLoaded=false;FDP.coreLoading=null;FDP.salesP=null;FDP.salesReady=false;FDP.reset();};
 
 /* ---- أيام الشهر المعتبرة: الشهر الجاري حتى اليوم، وما سواه كاملًا (أو حتى maxDay للمقارنة العادلة) ---- */
 FDP.span=function(m,maxDay){
@@ -34979,7 +35017,13 @@ FDP.tab=function(id){
   FDP.renderTab();
 };
 FDP.renderTab=function(){
-  var t=FDP.ui.tab,el=$(t);if(!el||t==='sdb-t-sum'||!FDP.loaded||!SDB.month)return;
+  var t=FDP.ui.tab,el=$(t);if(!el||t==='sdb-t-sum'||!SDB.month)return;
+  if(!FDP.loaded){   // الأقسام الثقيلة (مبيعات الأصناف/الوصفات/التعادل) تُحمَّل بعد أول ظهور للملخص؛ تبويب غير الملخص يطلبها الآن ثم يرسم
+    if(!FDP.coreLoaded)return;
+    el.innerHTML=skeleton();
+    FDP.load().then(function(){if(FDP.ui.tab===t)FDP.renderTab();}).catch(function(e){if(FDP.ui.tab===t)el.innerHTML='<div class="sdb-empty sdb-r">تعذّر التحميل: '+esc(e.message||e)+'</div>';});
+    return;
+  }
   var m=SDB.month;
   try{
     if(t==='sdb-t-prof'){el.innerHTML=profHtml(m);FDP.items();}
@@ -35296,6 +35340,7 @@ FDP.printHtml=function(m){
     +'<div class="ft"><span>'+esc(B.footer||'')+'</span><span>تاريخ الإصدار: '+esc(sdbToday())+'</span></div></body></html>';
 };
 window.sdbPrint=function(){
+  if(!FDP.loaded&&FDP.coreLoaded&&SDB.month){FDP.load().then(function(){sdbPrint();});return;}
   if(!FDP.loaded||!SDB.month){alert('لا توجد بيانات للطباعة');return;}
   var html=FDP.printHtml(SDB.month);if(!html){alert('لا توجد بيانات للطباعة');return;}
   var w=window.open('','_blank');if(!w){alert('اسمح بالنوافذ المنبثقة للطباعة');return;}
@@ -35304,14 +35349,44 @@ window.sdbPrint=function(){
 };
 
 /* ---------------- ربط الدوال الأصلية ---------------- */
+/* هيكل عظمي يظهر فور فتح اللوحة (قبل وصول البيانات): بطاقات مؤشرات رمادية بدل نص «جارٍ التحميل» وحده */
+function skeleton(){
+  var c='<div class="sdb-sk-c"></div>',k='';for(var i=0;i<8;i++)k+=c;
+  return '<div class="sdb-empty">⏳ جارٍ تحميل البيانات...</div><div class="sdb-sk">'+k+'</div>';
+}
+var _skCss=false;
+function skCss(){
+  if(_skCss||$('fdp-sk-css'))return;_skCss=true;
+  var st=document.createElement('style');st.id='fdp-sk-css';
+  st.textContent='.sdb-sk{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:6px}.sdb-sk-c{height:78px;border-radius:12px;background:linear-gradient(90deg,var(--bd) 25%,var(--b) 50%,var(--bd) 75%);background-size:200% 100%;animation:sdbsk 1.4s linear infinite}@keyframes sdbsk{to{background-position:-200% 0}}@media (prefers-reduced-motion:reduce){.sdb-sk-c{animation:none}}';
+  document.head.appendChild(st);
+}
+/* بعد أول رسم للملخص: تحميل بقية بيانات اللوحة (التبويبات الأخرى والأشهر من مبيعات الأصناف) وقت الخمول، بالقراءات نفسها */
+var _fullT=null,_initSeq=0;
+function fullSoon(){
+  if(FDP.loaded||FDP.loading||_fullT)return;
+  var run=function(){
+    _fullT=null;
+    FDP.load().then(function(){
+      var m0=SDB.month;sdbSetupMonths();
+      if(SDB.month!==m0)sdbRender();else FDP.renderTab();
+    }).catch(function(){});
+  };
+  _fullT=setTimeout(function(){if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:2500});else run();},300);
+}
+FDP.fullSoon=fullSoon;
 window.sdbInit=function(){
-  sdbCss();FDP.css();
+  sdbCss();FDP.css();skCss();
   var root=$('sdb-root');if(!root)return;
   if(!FDP.can()){root.innerHTML='<div class="sdb-empty">ليس لديك صلاحية عرض اللوحة المالية.</div>';return;}
   FDP.scaffold(root);
   var sum=$('sdb-t-sum');
-  if(!FDP.loaded)sum.innerHTML='<div class="sdb-empty">⏳ جارٍ تحميل البيانات...</div>';
-  FDP.load().then(function(){sdbSetupMonths();sdbRender();}).catch(function(e){sum.innerHTML='<div class="sdb-empty sdb-r">تعذّر التحميل: '+esc(e.message||e)+'</div>';});
+  if(!FDP.coreLoaded&&!FDP.loaded)sum.innerHTML=skeleton();
+  var fail=function(e){sum.innerHTML='<div class="sdb-empty sdb-r">تعذّر التحميل: '+esc(e.message||e)+'</div>';};
+  // رسم تدريجي: مؤشرات المبيعات فور وصول تقافيل الكاشير (المشتريات/المصروفات/الرواتب «⏳»)، ثم الاكتمال، ثم بقية اللوحة وقت الخمول
+  var tok=++_initSeq;
+  FDP.loadSales().then(function(){if(tok!==_initSeq||FDP.coreLoaded)return;sdbSetupMonths();sdbRender();}).catch(fail);
+  FDP.loadCore().then(function(){if(tok!==_initSeq)return;sdbSetupMonths();sdbRender();fullSoon();}).catch(fail);
 };
 var _reload=window.sdbReload;
 window.sdbReload=function(){FDP.invalidate();return _reload.apply(this,arguments);};
