@@ -32,6 +32,13 @@ nd=[d for d in N['days'] if d['total']>0];pmix=lambda X,k:sum(d['p'+k] for d in 
 NC,NK,NA=pmix(N,'cash'),pmix(N,'card'),pmix(N,'apps');OC,OK,OA=pmix(O,'cash'),pmix(O,'card'),pmix(O,'apps')
 gap=BE-N['avg'];anom=[d for d in N['days'] if d['anom']]
 GM_N=N['NET']-N['cogs_all'];GM_O=O['NET']-O['cogs_all']
+A=json.load(open(f'{M}/actual.json'));AR_=A['rows']
+NEG=[r for r in AR_ if r['use']<0];POS=[r for r in AR_ if r['use']>0]
+TH_NEG=sum(r['th_cost'] for r in NEG);NEGV=-sum(r['val_use'] for r in NEG)
+RESALE=738.48  # معمول وبسبوسة وتين ومياه (صافي قبل الضريبة) — فواتير نوفمبر
+ACT=A['pos']+TH_NEG+RESALE;BOX=[r for r in AR_ if r['name']=='صندوق ديليفري'][0]
+ACT_X=ACT-BOX['val_use']+BOX['th_cost']
+PROF_A=N['NET']-ACT-N['fixed'];UNREC=NEGV+TH_NEG
 # 1 executive summary
 sl('الملخص التنفيذي','شهر نوفمبر 2026 مقارنة بشهر أكتوبر 2026 · المصدر: رواء (المبيعات) ومنصة حباق (التقفيلات والمشتريات والتشغيل)',kp([
  ('مبيعات الشهر',f(N['T']),f"ر.س شاملة الضريبة · أكتوبر {f(O['T'])} ({ch(N['T'],O['T'])})",MAR),
@@ -39,10 +46,10 @@ sl('الملخص التنفيذي','شهر نوفمبر 2026 مقارنة بشه
  ('عدد الفواتير',f(N['INV']),f"أكتوبر {f(O['INV'])} ({ch(N['INV'],O['INV'])})",MAR),
  ('متوسط الفاتورة',f(N['ticket'],2),f"ر.س · أكتوبر {f(O['ticket'],2)} ({ch(N['ticket'],O['ticket'])})",MAR),
  ('أيام فوق نقطة التعادل',f"<bdi dir=ltr>{N['above']} / {N['ndays']}</bdi>",f"التعادل {f(BE)} ر.س يومياً · أكتوبر <bdi dir=ltr>{O['above']} / {O['ndays']}</bdi>",RD),
- ('تكلفة الأصناف (وصفات)',pc(N['ratio']*100,1),f"من صافي المبيعات · {f(N['cogs_all'])} ر.س",G),
- ('صافي النتيجة التقديرية',f(N['profit']),f"ر.س بعد التكاليف الثابتة · أكتوبر {f(O['profit'])}",RD if N['profit']<0 else G),
+ ('تكلفة المبيعات الفعلية (جرد)',pc(ACT/N['NET']*100,1),f"{f(ACT)} ر.س · النظرية {pc(N['cogs_all']/N['NET']*100,1)}",RD),
+ ('صافي النتيجة (تكلفة فعلية)',f(PROF_A),f"ر.س · بالتكلفة النظرية {f(N['profit'])} · أكتوبر {f(O['profit'])}",RD),
  ('فرق المنصة عن رواء',f(N['plat']-N['T']),f"ر.س على الشهر · {N['match']} يوماً مطابقاً من {N['ndays']}",AM)])+
- f'<div class="verdict" style="font-size:24px;line-height:1.75"><b>الخلاصة:</b> نمت مبيعات نوفمبر بنسبة {(N["T"]/O["T"]-1)*100:.1f}% وارتفع متوسط اليوم إلى {f(N["avg"])} ر.س، لكنه ما زال أقل من نقطة التعادل ({f(BE)}) بنحو {f(gap)} ر.س يومياً (≈ {f(gap*30)} ر.س شهرياً)؛ لذلك النتيجة التقديرية سالبة {f(-N["profit"])} ر.س مع تحسن {f(N["profit"]-O["profit"])} ر.س عن أكتوبر. تكلفة الأصناف منضبطة ({N["ratio"]*100:.1f}%) والمشكلة الأساسية في حجم المبيعات مقابل التكاليف الثابتة.</div>')
+ f'<div class="verdict" style="font-size:24px;line-height:1.75"><b>الخلاصة:</b> نمت مبيعات نوفمبر بنسبة {(N["T"]/O["T"]-1)*100:.1f}% وارتفع متوسط اليوم إلى {f(N["avg"])} ر.س، لكنه ما زال أقل من نقطة التعادل ({f(BE)}) بنحو {f(gap)} ر.س يومياً (≈ {f(gap*30)} ر.س شهرياً)؛ وبعد جرد 30 نوفمبر ظهرت التكلفة الفعلية للمواد {pc(ACT/N["NET"]*100,1)} مقابل {pc(N["cogs_all"]/N["NET"]*100,1)} نظرياً — الفرق {f(ACT-N["cogs_all"])} ر.س أغلبه <b>صناديق التوصيل ({f(BOX["use"])} صندوق ≈ {f(BOX["val_use"])} ر.س)</b> وهدر وكسر، مع مشتريات غير مسجلة في المنصة. النتيجة بعد التكاليف الثابتة {f(PROF_A)} ر.س.</div>')
 # 2 daily sales
 sl('المبيعات اليومية — نوفمبر','الأعمدة: مبيعات رواء · النقطة: تقفيلات المنصة · الخط: نقطة التعادل',f'<div class="dchart">{daily([(d["day"],d["total"],d["plat"]) for d in N["days"]],1680,430,BE)}</div>'+
  kp([('أعلى يوم',f(N['best']['total']),f"ر.س · {WD[N['best']['wd']]} {dar(N['best']['day'])}",G),('أقل يوم',f(N['worst']['total']),f"ر.س · {WD[N['worst']['wd']]} {dar(N['worst']['day'])}",RD),
@@ -106,7 +113,29 @@ cr=[(c['name'],qfmt(c['qty'],c['unit']),f(c['cost']),pc(c['cost']/N['cogs']*100,
 sl('تكلفة المبيعات واستهلاك المواد','الاستهلاك النظري = مبيعات نوفمبر × وصفات المنصة × أسعار المواد الحالية',f'<div class="row" style="gap:30px"><div class="col" style="flex:1.05">{tbl(["المادة","الكمية المستهلكة","التكلفة ر.س","الحصة"],cr,"t sm",18)}</div><div class="col" style="flex:.95">'+
  kp([('تكلفة الأصناف ذات الوصفة',f(N['cogs']),f"ر.س · {pc(N['ratio']*100,1)} من صافيها",MAR),('التكلفة التقديرية الكلية',f(N['cogs_all'],2),'ر.س بعد تقدير الأصناف بدون وصفة',MAR),('أكتوبر (نفس الطريقة)',f(O['cogs_all'],2),f"ر.س · {pc(O['ratio']*100,1)}",BRN),('مشتريات المواد المسجلة',f(PN['typ'].get('purchase',0)+PN['typ'].get('purchase_order',0)+PN['typ'].get('purchase+expense',0)+PN['typ'].get('purchase_order+expense',0)),'ر.س في نوفمبر (فواتير المنصة)',AM)],2)+
  f'<div class="card" style="font-size:19px;line-height:1.7"><b style="color:{AM}">أصناف بدون وصفة ({f(sum(x["sales"] for x in N["norec"]))} ر.س):</b> '+'، '.join(f'{short(x["name"])} ({f(x["sales"])})' for x in N['norec'] if x['sales']>0)+'. أهمها «المنتجات الشتوية» — يجب إدخال وصفاتها لتظهر تكلفتها الحقيقية.</div>'+
- '<div class="card" style="font-size:17px;line-height:1.55;color:#5b4a40">المشتريات أقل من الاستهلاك لأن جزءاً منه من مخزون أكتوبر؛ الاستهلاك الفعلي (جرد 31 أكتوبر + المشتريات − جرد 30 نوفمبر) يُحسب بعد استلام الجرد. تقارب تكلفة الشهرين مصادفة (4,861.82 مقابل 4,861.70).</div></div></div>')
+ '<div class="card" style="font-size:17px;line-height:1.55;color:#5b4a40">المشتريات أقل من الاستهلاك لأن جزءاً منه من مخزون أكتوبر؛ الاستهلاك الفعلي من الجرد في الشريحة التالية. تقارب تكلفة الشهرين مصادفة (4,861.82 مقابل 4,861.70).</div></div></div>')
+# 9b actual cost from counts
+sl('التكلفة الفعلية من الجرد','الاستهلاك الفعلي = جرد 31 أكتوبر + مشتريات نوفمبر المسجلة − جرد 30 نوفمبر · بأسعار المواد الحالية',kp([
+ ('مخزون أول الشهر',f(A['open']),'ر.س — جرد 31 أكتوبر',BRN),('مشتريات مواد مسجلة',f(A['pur']),'ر.س — دخلت المخزون في المنصة',BRN),('مخزون آخر الشهر',f(A['close']),'ر.س — جرد 30 نوفمبر',BRN),('الهالك المسجل',f(A['waste'],2),'ر.س — لبنة تالفة 8.25 كجم',RD)])+
+ f'<div class="row" style="gap:30px"><div class="col" style="flex:1.1"><div class="card" style="padding:22px 32px">'+
+ ''.join(f'<div class="plr{" tot" if t else ""}"><span>{a}</span><span>{b}</span></div>' for a,b,t in (
+  ('استهلاك المواد التي نقصت فعلاً (اعتمد من الجرد)',f(A['pos']),0),
+  (f'مواد زادت في الجرد بلا فاتورة ({len(NEG)} مادة) — قُدّر استهلاكها من الوصفات',f(TH_NEG),0),
+  ('أصناف جاهزة للبيع (معمول، بسبوسة، تين، مياه)',f(RESALE),0),
+  ('تكلفة المبيعات الفعلية التقديرية',f'<b>{f(ACT)}</b>',1),
+  ('نسبتها من صافي المبيعات',f'<b class="neg">{pc(ACT/N["NET"]*100,1)}</b>',0),
+  ('التكلفة النظرية من الوصفات',f(N['cogs_all']),0),('الفرق (فعلي − نظري)',f'<b class="neg">{f(ACT-N["cogs_all"])}</b>',1)))+'</div></div><div class="col" style="flex:.9">'+
+ f'<div class="card" style="font-size:20px;line-height:1.7;border-color:{RD}"><b style="color:{RD}">صناديق التوصيل:</b> نقصت {f(BOX["use"])} صندوقاً (من {f(BOX["open"])} إلى {f(BOX["close"])}) بقيمة {f(BOX["val_use"])} ر.س، بينما طلبات التوصيل تحتاج نحو {f(BOX["th_cost"]/2.5)} صندوق فقط. إما أن جرد أكتوبر كان مبالغاً فيه أو أن الصناديق تُستخدم لأغراض أخرى — يلزم التحقق. بدونها تكون التكلفة {pc(ACT_X/N["NET"]*100,1)}.</div>'+
+ f'<div class="card" style="font-size:20px;line-height:1.7;border-color:{AM}"><b style="color:{AM}">مشتريات غير مسجلة:</b> {len(NEG)} مادة زادت عن (جرد أكتوبر + المشتريات) بقيمة {f(NEGV)} ر.س، أي أنها اشتُريت دون إدخال فاتورة في المنصة أو أن جرد أكتوبر لم يشملها. قيمة المشتريات غير المسجلة المقدرة ≈ {f(UNREC)} ر.س.</div>'+
+ '<div class="card" style="font-size:18px;line-height:1.6;color:#5b4a40">الملاعق الخشبية مستثناة حتى تحديد عدد الحبات في الكرتون، والزعفران موزون مع العلبة. التقدير يفترض أن المواد التي زادت استُهلكت بمعدل الوصفات.</div></div></div>')
+VAR=sorted([r for r in POS if r['val_use']-r['th_cost']>40],key=lambda r:-(r['val_use']-r['th_cost']))[:12]
+def qf(q,u):
+    if u in('جم','مل') and abs(q)>=1000: return f'{q/1000:,.1f} {"كجم" if u=="جم" else "لتر"}'
+    return f'{q:,.0f} {u}'
+vr=[(r['name'][:30],qf(r['open'],r['unit']),qf(r['close'],r['unit']),qf(r['use'],r['unit']),f(r['val_use']),f(r['th_cost']),f'<b class="neg">{f(r["val_use"]-r["th_cost"])}</b>') for r in VAR]
+NG=sorted(NEG,key=lambda r:r['val_use'])[:12]
+ng=[(r['name'][:28],qf(r['open'],r['unit']),qf(r['close'],r['unit']),f'<b style="color:{AM}">+{f(-r["val_use"])}</b>') for r in NG]
+sl('فروقات المواد: الفعلي مقابل النظري','أكبر المواد التي استُهلك منها أكثر من الوصفات · والمواد التي زادت بلا فاتورة',f'<div class="row" style="gap:28px"><div class="col" style="flex:1.35"><div class="h3" style="font-size:24px">استهلاك أعلى من الوصفات (ر.س)</div>{tbl(["المادة","جرد أكتوبر","جرد نوفمبر","المستهلك","قيمته","النظري","الفرق"],vr,"t sm",16)}</div><div class="col" style="flex:.65"><div class="h3" style="font-size:24px">زادت بلا فاتورة مسجلة</div>{tbl(["المادة","أكتوبر","نوفمبر","الزيادة ر.س"],ng,"t sm",16)}</div></div>')
 # 10 purchases
 TYP={'expense':'مصروفات','purchase':'فواتير شراء','purchase_order':'فواتير شراء','skip':'لم تُنقل (بقرار)','purchase+expense':'شراء + مصروف','purchase_order+expense':'شراء + مصروف'}
 tg=collections.Counter()
@@ -117,14 +146,15 @@ sl('المشتريات والمصروفات','فواتير منصة حباق و�
  tbl(['النوع','المبلغ ر.س','الحصة'],[(a,f(b,2),pc(b/PN['total']*100,0)) for a,b in tg.most_common()],'t sm',19)+
  '<div class="card" style="font-size:19px;line-height:1.7">منذ 26 نوفمبر تُنقل كل فاتورة جديدة تلقائياً كل صباح: المواد الخام كفواتير شراء تدخل المخزون، والباقي مصروفات بتصنيفها (غاز، قرطاسية، ضيافة، صيانة). فاتورة النعناع (195 ر.س) لم تُنقل بقرار الإدارة.</div></div></div>')
 # 11 income statement
-def plr(a,b,c,cls=''): return f'<div class="plr {cls}"><span>{a}</span><span style="display:flex;gap:60px"><span style="width:200px;text-align:left;color:{BRN}">{b}</span><span style="width:200px;text-align:left">{c}</span></span></div>'
+def plr(a,b,c,d='',cls=''): return f'<div class="plr {cls}"><span>{a}</span><span style="display:flex;gap:34px"><span style="width:150px;text-align:left;color:{BRN}">{b}</span><span style="width:150px;text-align:left;color:{BRN}">{c}</span><span style="width:150px;text-align:left">{d}</span></span></div>'
+GM_A=N['NET']-ACT
 need=BE*30*1.0
-sl('قائمة الدخل التقديرية','صافي المبيعات − تكلفة الأصناف (وصفات) − التكاليف الثابتة الشهرية · ر.س',f'<div class="row" style="gap:44px"><div class="col" style="flex:1.1"><div class="card" style="padding:26px 36px">'+
- plr('<b>البند</b>','<b>أكتوبر</b>','<b>نوفمبر</b>')+plr('المبيعات شاملة الضريبة',f(O['T']),f(N['T']))+plr('ضريبة القيمة المضافة (15%)',f(-(O['T']-O['NET'])),f(-(N['T']-N['NET'])))+plr('صافي المبيعات',f(O['NET']),f(N['NET']),'tot')+
- plr('تكلفة الأصناف التقديرية',f(-O['cogs_all'],2),f(-N['cogs_all'],2))+plr('مجمل الربح',f(GM_O),f(GM_N),'tot')+plr('نسبة مجمل الربح',pc(GM_O/O['NET']*100,1),pc(GM_N/N['NET']*100,1))+
- plr('التكاليف الثابتة (إيجار، رواتب، مرافق…)',f(-O['fixed']),f(-N['fixed']))+plr('صافي النتيجة التقديرية',f'<span class="neg">{f(O["profit"])}</span>',f'<span class="neg">{f(N["profit"])}</span>','fin')+'</div></div><div class="col" style="flex:.9">'+
+sl('قائمة الدخل','صافي المبيعات − تكلفة المبيعات − التكاليف الثابتة الشهرية · نظري ومقابله الفعلي من الجرد · ر.س',f'<div class="row" style="gap:44px"><div class="col" style="flex:1.1"><div class="card" style="padding:26px 36px">'+
+ plr('<b>البند</b>','<b>أكتوبر*</b>','<b>نوفمبر*</b>','<b>نوفمبر فعلي</b>')+plr('المبيعات شاملة الضريبة',f(O['T']),f(N['T']),f(N['T']))+plr('ضريبة القيمة المضافة (15%)',f(-(O['T']-O['NET'])),f(-(N['T']-N['NET'])),f(-(N['T']-N['NET'])))+plr('صافي المبيعات',f(O['NET']),f(N['NET']),f(N['NET']),'tot')+
+ plr('تكلفة المبيعات',f(-O['cogs_all']),f(-N['cogs_all']),f(-ACT))+plr('مجمل الربح',f(GM_O),f(GM_N),f(GM_A),'tot')+plr('نسبة مجمل الربح',pc(GM_O/O['NET']*100,1),pc(GM_N/N['NET']*100,1),pc(GM_A/N['NET']*100,1))+
+ plr('التكاليف الثابتة',f(-O['fixed']),f(-N['fixed']),f(-N['fixed']))+plr('صافي النتيجة',f'<span class="neg">{f(O["profit"])}</span>',f'<span class="neg">{f(N["profit"])}</span>',f'<span class="neg">{f(PROF_A)}</span>','fin')+'</div></div><div class="col" style="flex:.9">'+
  kp([('المبيعات اللازمة للتعادل',f(need),f'ر.س شهرياً ({f(BE)} يومياً)',MAR),('الفجوة الحالية',f(need-N['T']),f'ر.س شهرياً ≈ {f(gap)} يومياً',RD),('فواتير إضافية مطلوبة',f(gap/N['ticket']),'فاتورة يومياً بمتوسط الفاتورة الحالي',AM),('أو رفع متوسط الفاتورة إلى',f(BE/(N['INV']/N['ndays']),2),'ر.س بنفس عدد الفواتير',AM)],2)+
- '<div class="card" style="font-size:19px;line-height:1.7">النتيجة تقديرية: التكلفة من الوصفات بأسعار المواد الحالية (وليس من فرق الجرد)، والتكاليف الثابتة من دراسة نقطة التعادل (31,236 ر.س شهرياً). تُعتمد الأرقام النهائية بعد جرد 30 نوفمبر واعتماد مسير الرواتب.</div></div></div>')
+ '<div class="card" style="font-size:18px;line-height:1.65">* بالتكلفة النظرية من الوصفات. «نوفمبر فعلي» بتكلفة الجرد (جرد 31 أكتوبر + المشتريات − جرد 30 نوفمبر، مع تقدير المواد التي زادت بلا فاتورة). التكاليف الثابتة من دراسة نقطة التعادل (31,236 ر.س شهرياً) لحين اعتماد مسير الرواتب.</div></div></div>')
 # 12 cash control
 sl('الرقابة على النقدية','إيصالات استلام الإيرادات في المنصة مقابل النقد في التقفيلات',kp([('النقد في تقفيلات نوفمبر',f(ON['cash_tot'],2),f"ر.س · {ON['cash_sh']} وردية فيها نقد",MAR),('إيصالات الاستلام',f(ON['rec_tot'],2),f"ر.س · {ON['rec']} إيصالاً",G),('ورديات بدون إيصال',str(ON['nore']),f"بمبلغ {f(ON['nore_cash'],2)} ر.س · أكتوبر {OO['nore']}",RD),('نسبة التغطية',pc((ON['cash_sh']-ON['nore'])/ON['cash_sh']*100,0),f"من ورديات النقد · أكتوبر {pc((OO['cash_sh']-OO['nore'])/OO['cash_sh']*100,0)}",G)])+
  f'<div class="row" style="gap:28px"><div class="card" style="flex:1;font-size:21px;line-height:1.75"><b style="color:{MAR}">النقد يتراجع:</b> النقد في التقفيلات {f(ON["cash_tot"])} ر.س مقابل {f(OO["cash_tot"])} في أكتوبر ({ch(ON["cash_tot"],OO["cash_tot"])}) — اتجاه إيجابي للرقابة لأن 93% من المبيعات شبكة.</div><div class="card" style="flex:1;font-size:21px;line-height:1.75"><b style="color:{RD}">المطلوب:</b> إيصال استلام لكل وردية فيها نقد في نفس اليوم، خصوصاً ورديات الليل (كل الورديات الناقصة ليلية). المطابقة اليومية تنبّه بها صباح كل يوم.</div><div class="card" style="flex:1;font-size:21px;line-height:1.75"><b style="color:{AM}">تقفيلات الشهر:</b> {ON["closings"]} تقفيلاً لـ 30 يوماً (المتوقع 60: ظهر وليل). صُحّح تاريخ تقفيلات الليل المسجلة بعد منتصف الليل تلقائياً.</div></div>')
@@ -144,7 +174,7 @@ recs=[('رفع المبيعات للتعادل',f'الفجوة {f(gap)} ر.س ي
  ('نماذج الورديات',f'سُجلت في {ON["dr_days"]} أيام فقط من 30 — إلزام نموذج صباحي وليلي يومياً ومتابعته في التقرير اليومي.','crit'),
  ('النقد والشبكة','إيصال استلام لكل وردية نقدية، ومطابقة إيصال إغلاق جهاز الشبكة مع التقفيلة (فروق الشبكة تكررت آخر الشهر).',''),
  ('الأسعار والوصفات','قرار أسعار السكر والقهوة والبيستو والحليب بين المنصة ورواء، وإدخال وصفات المنتجات الشتوية والمعمول.',''),
- ('الموارد البشرية والجرد','تحديث الإقامات والشهادات الصحية فوراً، واستلام جرد 30 نوفمبر لحساب الاستهلاك الفعلي وفرق المخزون.','crit')]
+ ('الجرد والموارد البشرية','التحقق من نقص صناديق التوصيل، وإلزام إدخال كل فاتورة شراء في المنصة (مواد زادت بلا فاتورة)، وتحديث الإقامات والشهادات الصحية فوراً.','crit')]
 sl('التنبيهات والتوصيات','أولويات ديسمبر 2026',f'<div class="fgrid">'+''.join(f'<div class="fc {c}"><h3>{a}</h3><p>{b}</p></div>' for a,b,c in recs)+'</div>')
 # tail
 tail=open('tail.txt').read()
