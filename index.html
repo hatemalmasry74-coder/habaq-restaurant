@@ -4425,6 +4425,12 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
             <div class="fr" style="margin:0;flex:1"><label>إلى تاريخ</label><input type="date" id="vr-to"></div>
             <button class="btn bp bsm" onclick="loadVisitReports()">🔄 تحميل</button>
           </div>
+          <div id="vr-tools" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px">
+            <div class="fr" style="margin:0;flex:2;min-width:160px"><label>بحث</label><input type="search" id="vr-q" placeholder="بحث في التاريخ أو الفرع أو المشرف أو نص التقرير" oninput="vrRender()"></div>
+            <div class="fr" style="margin:0;flex:1;min-width:130px"><label>النوع</label><select id="vr-kind" onchange="vrRender()"><option value="">الكل</option><option value="visit">زيارات المنصة</option><option value="pdf">ملفات PDF</option></select></div>
+            <button class="btn bsm" id="vr-pdf-up" style="display:none;background:#B71C1C;color:#fff" onclick="if(window.visitPdf)visitPdf.openUpload()">📄 رفع تقرير زيارة (PDF)</button>
+          </div>
+          <div id="vr-count" style="font-size:11px;color:var(--tl);margin-top:8px"></div>
         </div>
         <div id="vr-list">
           <div style="text-align:center;padding:40px;color:var(--tl);font-size:12px">
@@ -16505,51 +16511,86 @@ function updateZoneProgresses(){
 // ===========================
 
 
+// تقارير الزيارات: زيارات المنصة (visit_reports) + ملفات PDF المرفوعة (visit_report_files، بيانات وصفية فقط — الأجزاء لا تُقرأ إلا عند الفتح) مرتبة بتاريخ الزيارة.
+// الفلترة والبحث على النسخة المحمّلة (بلا قراءات إضافية)؛ زر «تحميل» وحده يعيد الاستعلام.
+var _vrData={visits:[],files:[],loaded:false};
+function vrVisitCard(id,d){
+  var pct=d.completionPct||0;
+  var pctColor=pct>=80?'#1B5E20':pct>=60?'#E65100':'#B71C1C';
+  var scoresHtml='';
+  if(d.scores){
+    Object.keys(d.scores).forEach(function(k){
+      scoresHtml+='<div style="background:var(--b);border-radius:6px;padding:4px 8px;text-align:center">'
+        +'<div style="font-size:12px;font-weight:900;color:var(--r)">'+d.scores[k]+'</div>'
+        +'<div style="font-size:9px;color:var(--tl)">'+k+'</div></div>';
+    });
+  }
+  return '<div class="card vr-item" data-kind="visit" style="margin-bottom:10px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px">'
+    +'<div>'
+    +'<div style="font-size:14px;font-weight:900">📋 زيارة '+(esc(d.date)||'—')+'</div>'
+    +'<div style="font-size:11px;color:var(--tl)">الفرع: '+(d.branch||'—')+' | المشرف: '+(d.supervisor||'—')+'</div>'
+    +'</div>'
+    +'<div style="display:flex;align-items:center;gap:8px">'
+    +'<div style="width:48px;height:48px;border-radius:50%;background:'+(pct>=80?'#E8F5E9':pct>=60?'#FFF8E1':'#FFEBEE')+';border:3px solid '+pctColor+';display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;color:'+pctColor+'">'+pct+'%</div>'
+    +'<button class="btn bsm" style="background:#1A4A6B;color:#fff" data-vid="'+id+'" onclick="printSavedVisitReport(this.getAttribute(\'data-vid\'))">🖨️ طباعة</button>'
+    +'</div>'
+    +'</div>'
+    +(scoresHtml?'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px;margin-bottom:8px">'+scoresHtml+'</div>':'')
+    +(d.notes?'<div style="font-size:11px;color:var(--tl);background:var(--b);padding:6px 10px;border-radius:6px">'+esc(d.notes)+'</div>':'')
+    +'<div style="font-size:10px;color:var(--tl);margin-top:6px">✔ '+d.checkedCount+'/'+d.totalCount+' مهمة | '+d.photosCount+' صورة | حُفظ بواسطة: '+(d.savedBy||'—')+'</div>'
+    +'</div>';
+}
+function vrRender(){
+  var listEl=document.getElementById('vr-list');
+  if(!listEl||!_vrData.loaded)return;
+  var from=document.getElementById('vr-from')?document.getElementById('vr-from').value:'';
+  var to=document.getElementById('vr-to')?document.getElementById('vr-to').value:'';
+  var q=document.getElementById('vr-q')?document.getElementById('vr-q').value:'';
+  var kind=document.getElementById('vr-kind')?document.getElementById('vr-kind').value:'';
+  var VP=window.visitPdf;
+  var items=[];
+  if(kind!=='pdf')_vrData.visits.forEach(function(v){
+    var d=v.d;
+    if(from&&d.date&&d.date<from)return;
+    if(to&&d.date&&d.date>to)return;
+    if(q&&!(VP?VP.matches(q,[d.date,d.branch,d.supervisor,d.notes,d.savedBy].join(' ')):true))return;
+    items.push({date:d.date||'',html:vrVisitCard(v.id,d),pdf:false});
+  });
+  var nv=items.length;
+  if(kind!=='visit'&&VP)_vrData.files.forEach(function(f){
+    if(from&&f.visitDate<from)return;
+    if(to&&f.visitDate>to)return;
+    if(q&&!VP.entryMatches(q,f))return;
+    items.push({date:f.visitDate||'',html:VP.cardHtml(f),pdf:true});
+  });
+  var np=items.length-nv;
+  // الترتيب بتاريخ الزيارة (الأحدث أولاً) — ثابت عند التساوي: زيارات المنصة ثم الملفات بترتيب التحميل
+  items=items.map(function(it,i){it.i=i;return it;}).sort(function(a,b){return a.date===b.date?a.i-b.i:(a.date<b.date?1:-1);});
+  var cnt=document.getElementById('vr-count');
+  if(cnt)cnt.innerHTML='<span>'+nv+'</span> زيارة مسجلة · <span>'+np+'</span> ملف PDF'+(VP&&VP.lastErr?' · <span style="color:#B71C1C">تعذّر تحميل ملفات PDF</span>':'')+(VP&&_vrData.files.length>=VP.LIST_LIMIT?' · عرض أحدث '+VP.LIST_LIMIT+' ملفاً':'');
+  if(!items.length){
+    var filtered=!!(q||from||to||kind);
+    listEl.innerHTML='<div class="card" style="text-align:center;padding:30px;color:var(--tl)">'+(filtered?'لا توجد زيارات في هذه الفترة':'لا توجد زيارات مسجلة حتى الآن')+'</div>';
+    return;
+  }
+  listEl.innerHTML=items.map(function(it){return it.html;}).join('');
+}
 function loadVisitReports(){
   var listEl=document.getElementById('vr-list');
   if(!listEl)return;
   listEl.innerHTML='<div style="text-align:center;padding:20px;color:var(--tl)">جارٍ التحميل...</div>';
   var from=document.getElementById('vr-from')?document.getElementById('vr-from').value:'';
   var to=document.getElementById('vr-to')?document.getElementById('vr-to').value:'';
+  var up=document.getElementById('vr-pdf-up');
+  if(up)up.style.display=(window.visitPdf&&visitPdf.canUpload())?'':'none';
   var query=db.collection('visit_reports').orderBy('createdAt','desc').limit(50);
-  query.get().then(function(snap){
-    if(snap.empty){
-      listEl.innerHTML='<div class="card" style="text-align:center;padding:30px;color:var(--tl)">لا توجد زيارات مسجلة حتى الآن</div>';
-      return;
-    }
-    var html='';
-    snap.forEach(function(doc){
-      var d=doc.data();
-      if(from&&d.date&&d.date<from)return;
-      if(to&&d.date&&d.date>to)return;
-      var pct=d.completionPct||0;
-      var pctColor=pct>=80?'#1B5E20':pct>=60?'#E65100':'#B71C1C';
-      var scoresHtml='';
-      if(d.scores){
-        Object.keys(d.scores).forEach(function(k){
-          scoresHtml+='<div style="background:var(--b);border-radius:6px;padding:4px 8px;text-align:center">'
-            +'<div style="font-size:12px;font-weight:900;color:var(--r)">'+d.scores[k]+'</div>'
-            +'<div style="font-size:9px;color:var(--tl)">'+k+'</div></div>';
-        });
-      }
-      html+='<div class="card" style="margin-bottom:10px">'
-        +'<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px">'
-        +'<div>'
-        +'<div style="font-size:14px;font-weight:900">📋 زيارة '+(esc(d.date)||'—')+'</div>'
-        +'<div style="font-size:11px;color:var(--tl)">الفرع: '+(d.branch||'—')+' | المشرف: '+(d.supervisor||'—')+'</div>'
-        +'</div>'
-        +'<div style="display:flex;align-items:center;gap:8px">'
-        +'<div style="width:48px;height:48px;border-radius:50%;background:'+(pct>=80?'#E8F5E9':pct>=60?'#FFF8E1':'#FFEBEE')+';border:3px solid '+pctColor+';display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;color:'+pctColor+'">'+pct+'%</div>'
-        +'<button class="btn bsm" style="background:#1A4A6B;color:#fff" data-vid="'+doc.id+'" onclick="printSavedVisitReport(this.getAttribute(\'data-vid\'))">🖨️ طباعة</button>'
-        +'</div>'
-        +'</div>'
-        +(scoresHtml?'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px;margin-bottom:8px">'+scoresHtml+'</div>':'')
-        +(d.notes?'<div style="font-size:11px;color:var(--tl);background:var(--b);padding:6px 10px;border-radius:6px">'+esc(d.notes)+'</div>':'')
-        +'<div style="font-size:10px;color:var(--tl);margin-top:6px">✔ '+d.checkedCount+'/'+d.totalCount+' مهمة | '+d.photosCount+' صورة | حُفظ بواسطة: '+(d.savedBy||'—')+'</div>'
-        +'</div>';
-    });
-    if(!html)html='<div class="card" style="text-align:center;padding:30px;color:var(--tl)">لا توجد زيارات في هذه الفترة</div>';
-    listEl.innerHTML=html;
+  var pdfP=window.visitPdf?visitPdf.load({from:from,to:to}):Promise.resolve([]);
+  Promise.all([query.get(),pdfP]).then(function(r){
+    var snap=r[0],visits=[];
+    snap.forEach(function(doc){visits.push({id:doc.id,d:doc.data()});});
+    _vrData={visits:visits,files:r[1]||[],loaded:true};
+    vrRender();
   }).catch(function(e){
     listEl.innerHTML='<div style="color:red;padding:12px">خطأ: '+esc(e.message)+'</div>';
   });
@@ -39910,7 +39951,7 @@ if(typeof I18N_PAT!=='undefined'){
 (function(){
 'use strict';
 var COLLECTIONS=['users','cashier_reports','cashier_closures','cashier_names','custody_users','custody','custody_ledger','opening_logs','closing_logs',
- 'visit_reports','purchase_orders','production_orders','daily_reports','op_reports','forms_data','operational_forms','monthly_reports','monthly_report_chunks',
+ 'visit_reports','purchase_orders','production_orders','daily_reports','op_reports','forms_data','operational_forms','monthly_reports','monthly_report_chunks','visit_report_files','visit_report_chunks',
  'revenue_receipts','hr_employees','hr_payroll','hr_evaluations','hr_eval_settings','hr_advances','hr_schedules','hr_schedule_assignments','hr_violations','gov_fines','gov_fines_settings','shift_task_config','compliance_docs','delivery_apps','delivery_settlements','delivery_deposits',
  'purchases_suppliers','purchases_invoices','purchases_payments','purchases_audit_log','invoice_images','expenses','expense_types',
  'acc_accounts','acc_journal','acc_counters','acc_settings','vat_returns','finance_pl',
@@ -41705,6 +41746,792 @@ try{i18nAdd({
   "فتح في جانب":"Open beside"
 });}catch(e){}
 /*i18n:end*/
+})();
+
+</script>
+<script>/* module: 94-visit-pdf.js */
+/* =====================================================================
+   رفع تقارير الزيارات الميدانية (PDF) إلى «تقارير الزيارات» — window.visitPdf   (التوثيق: docs/VISIT-PDF.md)
+   • التخزين (لا Firebase Storage على Spark): نفس نمط التقارير الشهرية (monthly_reports + monthly_report_chunks) لكن بوثيقة وصفية صغيرة:
+       visit_report_files/{fileId}                    ← تاريخ الزيارة، اسم الملف، الحجم، عدد الأجزاء، الصفحات، ملاحظة، مقتطف نص للبحث، الرافع…
+       visit_report_chunks/{fileId}_{idx}             ← قطعة base64 (≤ 700,000 حرف) — لا تُقرأ إلا عند الفتح/التنزيل/الطباعة
+     القائمة تقرأ الوثائق الوصفية فقط (عبر RC)؛ الحد الأقصى للملف 10MB (≈ 20 قطعة).
+   • الحفظ: تُكتب القطع أولاً بمعرّفات ثابتة (fileId_idx) ثم الوثيقة الوصفية أخيراً: لا تظهر في القائمة وثيقة بلا ملف كامل،
+     وإعادة المحاولة تكتب المعرّفات نفسها فلا تتكرر. انتظار محدود (45ث) ثم رسالة واضحة + إعادة محاولة/متابعة انتظار (نمط IMGX).
+   • القراءة: pdf.js (يُحمَّل عند الحاجة فقط عبر imgLoadPdfJs) لاستخراج النص واكتشاف تاريخ الزيارة الميلادي (الهجري يُحوَّل ويُنبَّه عليه)
+     وعرض الصفحات في نافذة داخل المنصة مع تنزيل وطباعة.
+   • القواعد: firestore.rules — visit_report_files / visit_report_chunks (قراءة: مدير الفرع/مشرف الزيارات/مفتاح vreports، المشاهد قراءة فقط؛
+     كتابة: مدير الفرع/مشرف الزيارات/مفتاح visit أو edit:ops مع vreports؛ حذف: delete:ops أو مدير الفرع).
+   ===================================================================== */
+(function(){
+'use strict';
+var VP=window.visitPdf={};
+var COLL='visit_report_files',CH='visit_report_chunks';
+VP.COLL=COLL;VP.CHUNKS=CH;
+VP.MAX_BYTES=10*1024*1024;      // الحد الأقصى لحجم الملف
+VP.CHUNK=700000;                // حروف base64 في القطعة (مضاعف 4 فيُفكّ كل جزء وحده)
+VP.TEXT_MAX=3000;               // مقتطف البحث المخزَّن
+VP.LIST_LIMIT=200;
+VP.MAX_FILES=20;                // ملفات في الدفعة الواحدة
+VP.slowMs=45000;
+VP.lastErr='';
+var T=function(ar,en){return typeof i18nMsg==='function'?i18nMsg(ar,en):ar;};
+function $(id){return document.getElementById(id);}
+function pad(n){return String(n).padStart(2,'0');}
+function today(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+function ld(s){return typeof latinDigits==='function'?latinDigits(s):String(s==null?'':s);}
+function E(s){return typeof esc==='function'?esc(s):String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function mb(n){return (n/1048576).toFixed(n>=1048576*10?0:2)+' MB';}
+
+/* ---------- الصلاحيات (نفس منطق القواعد) ---------- */
+VP.canView=function(){return !!CU&&typeof hasPage==='function'&&hasPage('vreports');};
+VP.canUpload=function(){
+  if(!CU||(typeof isRO==='function'&&isRO())||!VP.canView())return false;
+  return CU.role==='branch_manager'||CU.role==='visit_supervisor'||(typeof hasCap==='function'&&hasCap('edit:ops'))||(typeof hasPage==='function'&&hasPage('visit'));
+};
+VP.canDelete=function(){return !!CU&&!(typeof isRO==='function'&&isRO())&&VP.canView()&&typeof opsCanDelete==='function'&&opsCanDelete();};
+
+/* =====================================================================
+   اكتشاف تاريخ الزيارة (ميلادي فقط) واسم الفرع/الزائر — دوال نقية قابلة للاختبار: VP.detect(text,fileName,now)
+   ===================================================================== */
+var MONTHS={1:['يناير','كانون الثاني','جانفي','january','jan'],2:['فبراير','شباط','فيفري','february','feb'],3:['مارس','اذار','march','mar'],
+  4:['ابريل','نيسان','افريل','april','apr'],5:['مايو','ايار','ماي','may'],6:['يونيو','يونيه','يونيا','حزيران','جوان','june','jun'],
+  7:['يوليو','يوليه','يوليوز','تموز','جويلية','july','jul'],8:['اغسطس','اغشت','اب','اوت','august','aug'],
+  9:['سبتمبر','ايلول','سبتمبير','september','sept','sep'],10:['اكتوبر','تشرين الاول','october','oct'],11:['نوفمبر','تشرين الثاني','november','nov'],
+  12:['ديسمبر','كانون الاول','december','dec']};
+var MON_MAP={},MON_ALT='';
+(function(){
+  var all=[];
+  Object.keys(MONTHS).forEach(function(m){MONTHS[m].forEach(function(n){MON_MAP[n]=+m;all.push(n);});});
+  all.sort(function(a,b){return b.length-a.length;});
+  MON_ALT=all.map(function(n){return n.replace(/ /g,'\\s+');}).join('|');
+})();
+// تطبيع عربي للمطابقة: همزات، تاء مربوطة، ياء، تشكيل، تطويل، علامات اتجاه، مسافات؛ والأرقام لاتينية
+function norm(s){
+  s=ld(String(s==null?'':s).normalize('NFKC')).replace(/[‎‏؜‪-‮⁦-⁩ ]/g,' ');
+  s=s.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
+  return s.replace(/[ \t]+/g,' ');
+}
+VP.norm=norm;
+// نسخة خفيفة تحفظ الهمزات والتاء المربوطة (لأسماء الفرع/المشرف): أرقام لاتينية + إزالة علامات الاتجاه والتشكيل والتطويل فقط
+function lite(s){return ld(String(s==null?'':s).normalize('NFKC')).replace(/[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069\u00A0]/g,' ').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[ \t]+/g,' ');}
+function validYMD(y,m,d){
+  if(!(y>=2015&&y<=new Date().getFullYear()+1)||m<1||m>12||d<1||d>31)return false;
+  var dt=new Date(Date.UTC(y,m-1,d));
+  return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d;
+}
+function iso(y,m,d){return y+'-'+pad(m)+'-'+pad(d);}
+// تحويل هجري ← ميلادي (أم القرى) بالبحث حول تقدير: يعيد YYYY-MM-DD أو ''
+function hijriToGregorian(hy,hm,hd){
+  try{
+    var fmt=new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'});
+    var est=Date.UTC(622,6,16)+((hy-1)*354.36707+(hm-1)*29.53+(hd-1))*86400000;
+    for(var k=-45;k<=45;k++){
+      var t=est+k*86400000,p=fmt.formatToParts(new Date(t)),o={};
+      p.forEach(function(x){o[x.type]=+x.value;});
+      if(o.year===hy&&o.month===hm&&o.day===hd){var g=new Date(t);return iso(g.getUTCFullYear(),g.getUTCMonth()+1,g.getUTCDate());}
+    }
+  }catch(e){}
+  return '';
+}
+VP.hijriToGregorian=hijriToGregorian;
+var HIJRI_AFTER=/^\s*(?:هـ|ه(?![ء-ي])|هجري|هجريه|ھ|AH\b|A\.H|H\b)/;
+var VISIT_LBL=/(?:تاريخ\s*(?:ال)?زياره|زياره\s*بتاريخ|زياره\s*يوم|visit\s*date|date\s*of\s*(?:the\s*)?visit|visited\s*on|inspection\s*date)/i;
+var GEN_LBL=/(?:التاريخ|تاريخ|date\b|dated\b|بتاريخ|يوم)/i;
+var NEG_LBL=/(?:طباعه|طبع\b|printed|print\s*date|generated|تاريخ\s*(?:ال)?اصدار|تاريخ\s*التصدير|exported|created\s*(?:on|at)?|تم\s*انشاء)/i;
+function ctxScore(text,start,end){
+  var before=text.slice(Math.max(0,start-55),start).split(/\d{1,4}\s*[-\/.]\s*\d{1,2}\s*[-\/.]\s*\d{1,4}/).pop(),after=text.slice(end,end+30);
+  var sc=0;
+  if(VISIT_LBL.test(before))sc=10;
+  else if(VISIT_LBL.test(after.slice(0,22)))sc=7;      // الاستخراج قد يضع القيمة قبل عنوانها
+  else if(GEN_LBL.test(before.slice(-22)))sc=4;
+  if(NEG_LBL.test(before.slice(-30))||NEG_LBL.test(after.slice(0,18)))sc-=8;
+  return sc;
+}
+function collect(text,src){
+  var out=[],m,re;
+  function push(y,mo,d,idx,len,extra){
+    var after=text.slice(idx+len,idx+len+14);
+    if(HIJRI_AFTER.test(after))return;                 // تاريخ هجري صريح: يُتجاهل هنا (يُعالَج كمرشح هجري)
+    if(!validYMD(y,mo,d))return;
+    var c={date:iso(y,mo,d),idx:idx,src:src,score:0,amb:!!(extra&&extra.amb)};
+    c.score=src==='name'?0:ctxScore(text,idx,idx+len);
+    out.push(c);
+  }
+  // 2026-11-03 / 2026/11/03 / 2026.11.03
+  re=/(?<![\d])(20\d\d)\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})(?![\d])/g;
+  while((m=re.exec(text)))push(+m[1],+m[2],+m[3],m.index,m[0].length);
+  // 03/11/2026 (يوم/شهر/سنة — الأصل في السعودية) و11/03/2026 عند استحالة الأولى
+  re=/(?<![\d])(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(20\d\d)(?![\d])/g;
+  while((m=re.exec(text))){
+    var a=+m[1],b=+m[2],y=+m[3],d,mo,amb=false;
+    if(a>12){d=a;mo=b;}else if(b>12){d=b;mo=a;}else{d=a;mo=b;amb=a!==b;}
+    push(y,mo,d,m.index,m[0].length,{amb:amb});
+  }
+  // 17 نوفمبر 2026 / 17 November 2026 / 17th Nov, 2026
+  re=new RegExp('(?<![\\d])(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:من\\s+)?(?:شهر\\s+)?('+MON_ALT+')\\s*[,،]?\\s*(?:عام\\s+|سنه\\s+)?(20\\d\\d)(?![\\d])','gi');
+  while((m=re.exec(text))){var mn=MON_MAP[m[2].toLowerCase().replace(/\s+/g,' ')];if(mn)push(+m[3],mn,+m[1],m.index,m[0].length);}
+  // November 17, 2026 / نوفمبر 17 2026
+  re=new RegExp('(?<![\\p{L}\\d])('+MON_ALT+')\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*[,،]?\\s*(20\\d\\d)(?![\\d])','giu');
+  while((m=re.exec(text))){var mn2=MON_MAP[m[1].toLowerCase().replace(/\s+/g,' ')];if(mn2)push(+m[3],mn2,+m[2],m.index,m[0].length);}
+  if(src==='name'){
+    re=/(?<![\d])(20\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![\d])/g;           // 20261103
+    while((m=re.exec(text)))push(+m[1],+m[2],+m[3],m.index,m[0].length);
+    re=/(?<![\d])(0[1-9]|[12]\d|3[01])(0[1-9]|1[0-2])(20\d\d)(?![\d])/g;           // 03112026
+    while((m=re.exec(text)))push(+m[3],+m[2],+m[1],m.index,m[0].length);
+  }
+  return out;
+}
+function hijriCandidates(text){
+  var out=[],m,re=/(?<![\d])(14\d\d)\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})(?![\d])|(?<![\d])(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(14\d\d)(?![\d])/g;
+  while((m=re.exec(text))){
+    var y=+(m[1]||m[6]),mo=m[1]?+m[2]:+m[5],d=m[1]?+m[3]:+m[4];
+    if(mo<1||mo>12||d<1||d>30)continue;
+    var g=hijriToGregorian(y,mo,d);
+    if(g){var p=g.split('-').map(Number);if(validYMD(p[0],p[1],p[2]))out.push({date:g,idx:m.index,src:'hijri',score:ctxScore(text,m.index,m.index+m[0].length)-1,hijri:true});}
+  }
+  return out;
+}
+var LBL_STOP=/\s*(?:مشرف\s*الزيار[ةه]|المشرف|اسم\s*المشرف|الفرع|اسم\s*الفرع|تاريخ|نسبه|الملاحظات|الزائر|supervisor|visitor|branch|date|notes?)(?![A-Za-z\u0621-\u064A]).*$/i;
+function field(text,labels){
+  var m=new RegExp('(?:'+labels+')\\s*[:：\\-]?\\s*([^\\n|:؛;،,]{2,60})','i').exec(text);
+  if(!m)return '';
+  var v=m[1].replace(LBL_STOP,'').replace(/[\s\-–—:]+$/,'').trim();
+  return v.length>=2&&v.length<=40&&!/^[\d\s\/.\-]+$/.test(v)?v:'';
+}
+// text: النص المستخرج (قد يكون ''), fileName: اسم الملف. يعيد {date,conf:'high'|'medium'|'low'|'none',src:'text'|'name'|'hijri'|'',amb,visitor,branch,candidates}
+VP.detect=function(text,fileName,raw){
+  var t=norm(text||''),res={date:'',conf:'none',src:'',amb:false,hijri:false,visitor:'',branch:'',candidates:0};
+  var nm=norm(String(fileName||'').replace(/\.pdf$/i,'').replace(/[_]+/g,' '));
+  var cands=collect(t,'text');
+  if(raw&&raw!==text){                                    // ترتيب الاستخراج الخام أيضاً (ملفات يُحفظ نصها بترتيب منطقي): أعلى درجة لكل تاريخ
+    var seen={};cands.forEach(function(c){seen[c.date]=c;});
+    collect(norm(raw),'text').forEach(function(c){c.idx+=100000;var o=seen[c.date];if(!o){cands.push(c);seen[c.date]=c;}else if(c.score>o.score){o.score=c.score;}});
+  }
+  collect(nm,'name').forEach(function(c){c.score=8;c.idx=-1000+c.idx;cands.push(c);});     // التاريخ في اسم الملف مرجّح فوق التاريخ بلا عنوان
+  var uniq={};cands.forEach(function(c){uniq[c.date]=1;});
+  res.candidates=Object.keys(uniq).length;
+  if(!cands.length)cands=hijriCandidates(t).concat(hijriCandidates(nm).map(function(c){c.src='hijri';return c;}));
+  if(cands.length){
+    cands.sort(function(a,b){return b.score-a.score||a.idx-b.idx;});
+    var b=cands[0];
+    res.date=b.date;res.src=b.src==='name'?'name':b.src==='hijri'?'hijri':'text';res.amb=b.amb;res.hijri=!!b.hijri;
+    res.conf=b.hijri||b.score<0?'low':b.score>=8?'high':(b.score>=4||res.candidates===1)?'medium':'low';
+    if(b.amb&&res.conf==='high')res.conf='medium';
+  }
+  var VIS='مشرف\\s*الزيار[ةه]|اسم\\s*المشرف|المشرف|الزائر|supervisor|visited\\s*by|visitor|inspector',BR='اسم\\s*الفرع|الفرع|branch';
+  res.visitor=field(lite(text||''),VIS)||(raw?field(lite(raw),VIS):'');
+  res.branch=field(lite(text||''),BR)||(raw?field(lite(raw),BR):'');
+  return res;
+};
+// مطابقة بحث متساهلة: تطبيع + كل كلمات الاستعلام موجودة
+VP.matches=function(q,hay){
+  var qs=norm(q).toLowerCase().trim();if(!qs)return true;
+  var h=norm(hay).toLowerCase();
+  return qs.split(/\s+/).every(function(w){return h.indexOf(w)>=0;});
+};
+VP.entryMatches=function(q,f){return VP.matches(q,[f.visitDate,f.fileName,f.note,f.branch,f.visitor,f.uploadedByName,f.text].join(' '));};
+
+/* =====================================================================
+   pdf.js: استخراج النص
+   ===================================================================== */
+function withTimeout(p,ms,msg){
+  return new Promise(function(res,rej){var t=setTimeout(function(){rej(new Error(msg||'timeout'));},ms);p.then(function(v){clearTimeout(t);res(v);},function(e){clearTimeout(t);rej(e);});});
+}
+function loadLib(){
+  if(typeof imgLoadPdfJs!=='function')return Promise.reject(new Error('pdfjs-missing'));
+  return imgLoadPdfJs();
+}
+function isPdfBytes(u8){
+  var s='';for(var i=0;i<Math.min(u8.length,1024);i++)s+=String.fromCharCode(u8[i]);
+  return s.indexOf('%PDF-')>=0;
+}
+/* ترتيب النص المستخرج: pdf.js يعيد عناصر السطر بترتيب الرسم (بصري من اليسار لليمين) وكل عنصر بترتيبه المنطقي. طباعة Chromium
+   للعربية تُخرج حروفاً بصيغ العرض (U+FExx) وبترتيب بصري، فنعكس عناصر السطر العربي (مع إبقاء تتابع الأرقام/اللاتيني كما هو) ونطبّق NFKC. */
+var AR_RX=/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+VP.itemsToRaw=function(items){var s='';items.forEach(function(it){s+=it.str+(it.hasEOL?'\n':'');});return s;};
+VP.itemsToText=function(items){
+  var lines=[],cur=[];
+  items.forEach(function(it){if(it.str!=='')cur.push(String(it.str));if(it.hasEOL){lines.push(cur);cur=[];}});
+  if(cur.length)lines.push(cur);
+  return lines.map(function(strs){
+    var toks=[],ar=0,la=0;
+    strs.forEach(function(x){
+      var n=x.normalize('NFKC'),t=AR_RX.test(n)?'A':/\S/.test(n)?'L':'S';
+      if(t==='A')ar+=(n.match(/[\u0621-\u064A]/g)||[]).length;else la+=(n.match(/[A-Za-z]/g)||[]).length;
+      toks.push({s:x,t:t});
+    });
+    var m=[];                                            // دمج الأجزاء اللاتينية/الرقمية المتجاورة (وما بينها من فراغات) في رمز واحد يحفظ ترتيبه
+    for(var i=0;i<toks.length;i++){
+      var k=toks[i],last=m[m.length-1];
+      if(k.t==='L'&&last&&last.t==='L'){last.s+=k.s;continue;}
+      if(k.t==='S'&&last&&last.t==='L'){var nx=toks[i+1];if(nx&&nx.t==='L'){last.s+=k.s;continue;}}
+      m.push({s:k.s,t:k.t});
+    }
+    if(ar>0&&ar>=la)m.reverse();
+    return m.map(function(k){return k.s;}).join('');
+  }).join('\n');
+};
+// يعيد {pages,text,raw,textOk,err}
+VP.extract=function(file){
+  var out={pages:0,text:'',raw:'',textOk:false,err:''};
+  return file.arrayBuffer().then(function(ab){
+    var u8=new Uint8Array(ab);
+    if(!isPdfBytes(u8)){out.err='notpdf';return out;}
+    return loadLib().then(function(lib){
+      return withTimeout(lib.getDocument({data:new Uint8Array(u8)}).promise,25000,'open-timeout');
+    }).then(function(pdf){
+      out.pages=pdf.numPages;
+      var n=Math.min(pdf.numPages,6),txt='',raw='',chain=Promise.resolve();
+      var one=function(i){return pdf.getPage(i).then(function(pg){return pg.getTextContent();}).then(function(tc){
+        txt+=VP.itemsToText(tc.items)+'\n';raw+=VP.itemsToRaw(tc.items)+'\n';
+      });};
+      for(var i=1;i<=n;i++)(function(i){chain=chain.then(function(){if(txt.length<30000)return one(i);});})(i);
+      return withTimeout(chain,25000,'text-timeout').then(function(){
+        out.text=txt;out.raw=raw;out.textOk=true;
+        try{pdf.destroy();}catch(e){}
+        return out;
+      });
+    }).catch(function(e){
+      var m=String(e&&e.message||e);
+      out.err=/Password|password/i.test(m)||(e&&e.name==='PasswordException')?'password':/InvalidPDF|Missing PDF|Invalid PDF/i.test(m)?'invalid':/pdfjs|تعذّر تحميل قارئ/.test(m)?'nolib':'read';
+      return out;
+    });
+  },function(){out.err='read';return out;});
+};
+function snippet(text){
+  var s=ld(String(text||'').normalize('NFKC')).replace(/[‎‏؜‪-‮⁦-⁩]/g,'').replace(/\s+/g,' ').trim();
+  return s.slice(0,VP.TEXT_MAX);
+}
+
+/* =====================================================================
+   القائمة (وثائق وصفية فقط) — عبر كاش القراءات RC
+   ===================================================================== */
+VP.entries=[];
+VP.load=function(o){
+  o=o||{};
+  if(!VP.canView()){VP.entries=[];return Promise.resolve([]);}
+  var q=db.collection(COLL);
+  if(o.from)q=q.where('visitDate','>=',o.from);
+  if(o.to)q=q.where('visitDate','<=',o.to);
+  q=q.orderBy('visitDate','desc').limit(VP.LIST_LIMIT);
+  var p=(window.RC&&RC.get)?RC.get(q):q.get();
+  return p.then(function(snap){
+    var l=[];snap.forEach(function(d){var x=d.data();x._id=d.id;l.push(x);});
+    VP.entries=l;VP.lastErr='';return l;
+  },function(e){VP.entries=[];VP.lastErr=String((e&&e.code)||e&&e.message||e);return [];});
+};
+VP.find=function(id){return VP.entries.filter(function(f){return f._id===id;})[0]||null;};
+function refreshList(){
+  VP.invalidate();
+  if(typeof loadVisitReports==='function')loadVisitReports();
+}
+VP.invalidate=function(){try{if(window.RC&&RC.inv)RC.inv(COLL);else if(window.RC&&RC.clear)RC.clear();}catch(e){}};
+
+function btn(act,id,label,style){return '<button class="btn bsm bo" data-vp="'+act+'" data-id="'+E(id)+'"'+(style?' style="'+style+'"':'')+'>'+label+'</button>';}
+VP.cardHtml=function(f){
+  var id=f._id;
+  var meta=[];
+  meta.push('<span dir="ltr">'+E(f.fileName||'')+'</span>');
+  meta.push(mb(f.size||0));
+  if(f.pages)meta.push(f.pages+' <span>صفحة</span>');
+  var who=[];
+  if(f.branch)who.push('<span>الفرع:</span> '+E(f.branch));
+  if(f.visitor)who.push('<span>المشرف:</span> '+E(f.visitor));
+  var h='<div class="card vr-item vp-card" data-kind="pdf" data-id="'+E(id)+'" style="margin-bottom:10px;border-inline-start:4px solid #B71C1C">'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">'
+    +'<div><div style="font-size:14px;font-weight:900">📄 <span>زيارة</span> '+E(f.visitDate||'—')+' <span class="bdg vp-badge" style="background:#FFEBEE;color:#B71C1C;margin-inline-start:6px">PDF</span></div>'
+    +'<div style="font-size:11px;color:var(--tl);margin-top:2px">'+meta.join(' · ')+'</div>'
+    +(who.length?'<div style="font-size:11px;color:var(--tl)">'+who.join(' | ')+'</div>':'')
+    +'</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
+    +btn('view',id,'👁️ <span>عرض</span>','background:#1A4A6B;color:#fff;border:none')
+    +btn('dl',id,'⬇️ <span>تنزيل</span>')
+    +(VP.canUpload()?btn('edit',id,'✏️ <span>تعديل</span>'):'')
+    +(VP.canDelete()?btn('del',id,'🗑️ <span>حذف</span>','color:#B71C1C'):'')
+    +'</div></div>'
+    +(f.note?'<div style="font-size:11px;color:var(--tl);background:var(--b);padding:6px 10px;border-radius:6px;margin-top:8px">'+E(f.note)+'</div>':'')
+    +'<div style="font-size:10px;color:var(--tl);margin-top:6px"><span>رُفع بواسطة:</span> '+E(f.uploadedByName||'—')+(f.text?'':' · <span>بلا نص قابل للبحث</span>')+'</div>'
+    +'</div>';
+  return h;
+};
+// أزرار البطاقات (تفويض أحداث على قائمة الصفحة)
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('[data-vp]'):null;
+  if(!b||!b.closest('#vr-list'))return;
+  var id=b.getAttribute('data-id'),a=b.getAttribute('data-vp');
+  if(a==='view')VP.openViewer(id);
+  else if(a==='dl')VP.download(id);
+  else if(a==='edit')VP.openEdit(id);
+  else if(a==='del')VP.remove(id);
+});
+
+/* =====================================================================
+   قراءة الملف المحفوظ (القطع) — لا تُقرأ إلا عند الطلب، وآخر ملفين يُحفظان في الذاكرة
+   ===================================================================== */
+var _cache={};var _cacheOrder=[];
+function b64ToBytes(parts){
+  var tot=0,bins=parts.map(function(p){var b=atob(p);tot+=b.length;return b;}),u8=new Uint8Array(tot),o=0;
+  bins.forEach(function(b){for(var i=0;i<b.length;i++)u8[o+i]=b.charCodeAt(i);o+=b.length;});
+  return u8;
+}
+VP.getBytes=function(f){
+  if(_cache[f._id])return Promise.resolve(_cache[f._id]);
+  return db.collection(CH).where('fileId','==',f._id).get().then(function(snap){
+    var parts=[];snap.forEach(function(c){var d=c.data();parts.push({idx:d.idx||0,data:d.data||''});});
+    parts.sort(function(a,b){return a.idx-b.idx;});
+    var ok=parts.length===(f.chunks||0)&&parts.every(function(p,i){return p.idx===i;});
+    if(!ok)throw new Error('incomplete');
+    var u8=b64ToBytes(parts.map(function(p){return p.data;}));
+    _cache[f._id]=u8;_cacheOrder.push(f._id);
+    while(_cacheOrder.length>2){delete _cache[_cacheOrder.shift()];}
+    return u8;
+  });
+};
+function blobUrl(u8){return URL.createObjectURL(new Blob([u8],{type:'application/pdf'}));}
+function safeName(f){var n=String(f.fileName||'visit-report.pdf').replace(/[\\\/:*?"<>|]+/g,'_');return /\.pdf$/i.test(n)?n:n+'.pdf';}
+VP.download=function(id){
+  var f=VP.find(id);if(!f)return Promise.resolve();
+  return VP.getBytes(f).then(function(u8){
+    var url=blobUrl(u8),a=document.createElement('a');a.href=url;a.download=safeName(f);a.setAttribute('data-vp-dl','1');
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(url);},60000);
+  }).catch(function(e){alert(incompleteMsg(e));});
+};
+function incompleteMsg(e){return String(e&&e.message)==='incomplete'?T('ملف التقرير غير مكتمل — احذفه وأعد رفعه','The report file is incomplete — delete it and upload it again'):T('تعذّر فتح الملف: ','Could not open the file: ')+String(e&&e.message||e);}
+
+/* =====================================================================
+   العارض: صفحات PDF على لوحات (تحميل كسول) مع تنزيل وطباعة
+   ===================================================================== */
+VP.viewer=null;
+VP.openViewer=function(id){
+  var f=VP.find(id);if(!f)return;
+  VP.closeViewer();
+  var m=document.createElement('div');m.id='vp-viewer';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9998;display:flex;align-items:center;justify-content:center;padding:10px';
+  m.innerHTML='<div style="background:#fff;border-radius:12px;max-width:900px;width:100%;height:94vh;display:flex;flex-direction:column;overflow:hidden">'
+    +'<div style="padding:10px 14px;border-bottom:2px solid var(--bd);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+    +'<div><b>📄 <span>زيارة</span> '+E(f.visitDate||'')+'</b><div style="font-size:11px;color:var(--tl)" dir="ltr">'+E(f.fileName||'')+'</div></div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn bsm bo" id="vp-v-dl">⬇️ <span>تنزيل</span></button><button class="btn bsm bo" id="vp-v-print">🖨️ <span>طباعة</span></button><button class="btn bsm" style="background:#888;color:#fff" id="vp-v-close">إغلاق</button></div></div>'
+    +'<div id="vp-v-body" style="flex:1;overflow:auto;background:#6b6b6b;padding:10px;text-align:center"><div style="color:#fff;padding:30px">⏳ <span>جارٍ التحميل...</span></div></div></div>';
+  m.addEventListener('click',function(e){if(e.target===m)VP.closeViewer();});
+  document.body.appendChild(m);
+  VP.viewer={id:id,f:f,pdf:null,obs:null,token:Date.now()};
+  var tok=VP.viewer.token;
+  $('vp-v-close').onclick=VP.closeViewer;
+  $('vp-v-dl').onclick=function(){VP.download(id);};
+  $('vp-v-print').onclick=function(){VP.print(id);};
+  var body=$('vp-v-body');
+  var fail=function(msg){if(!VP.viewer||VP.viewer.token!==tok)return;body.innerHTML='<div style="background:#fff;border-radius:8px;padding:18px;margin:20px auto;max-width:420px;color:#B71C1C">'+E(msg)+'</div>';};
+  Promise.all([VP.getBytes(f),loadLib().then(function(l){return l;},function(){return null;})]).then(function(r){
+    if(!VP.viewer||VP.viewer.token!==tok)return;
+    var u8=r[0],lib=r[1];
+    if(!lib){fail(T('تعذّر تحميل قارئ PDF — استعمل «تنزيل» لفتح الملف على جهازك','Could not load the PDF reader — use "Download" to open the file on your device'));return;}
+    return lib.getDocument({data:new Uint8Array(u8)}).promise.then(function(pdf){
+      if(!VP.viewer||VP.viewer.token!==tok){try{pdf.destroy();}catch(e){}return;}
+      VP.viewer.pdf=pdf;
+      return pdf.getPage(1).then(function(p1){
+        var v0=p1.getViewport({scale:1}),w=Math.min(820,Math.max(260,body.clientWidth-24)),k=w/v0.width;
+        body.innerHTML='';
+        var holders=[];
+        for(var i=1;i<=pdf.numPages;i++){
+          var h=document.createElement('div');h.className='vp-page';h.setAttribute('data-p',i);
+          h.style.cssText='background:#fff;margin:0 auto 10px;width:'+Math.round(w)+'px;height:'+Math.round(v0.height*k)+'px;max-width:100%;position:relative;box-shadow:0 1px 6px rgba(0,0,0,.4)';
+          body.appendChild(h);holders.push(h);
+        }
+        VP.viewer.scale=k;VP.viewer.w=w;
+        var io=typeof IntersectionObserver==='function'?new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){io.unobserve(en.target);renderPage(en.target);}});},{root:body,rootMargin:'400px'}):null;
+        VP.viewer.obs=io;
+        holders.forEach(function(h){if(io)io.observe(h);else renderPage(h);});
+      });
+    });
+  }).catch(function(e){fail(incompleteMsg(e));});
+  document.addEventListener('keydown',escClose);
+};
+function escClose(e){if(e.key==='Escape')VP.closeViewer();}
+function renderPage(h){
+  var V=VP.viewer;if(!V||!V.pdf||h._r)return;h._r=1;
+  var n=+h.getAttribute('data-p'),tok=V.token;
+  V.pdf.getPage(n).then(function(pg){
+    if(!VP.viewer||VP.viewer.token!==tok)return;
+    var v0=pg.getViewport({scale:1}),k=V.w/v0.width,dpr=Math.min(2,window.devicePixelRatio||1),v=pg.getViewport({scale:k*dpr});
+    var c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);
+    c.style.cssText='width:100%;height:100%;display:block';
+    h.style.height=Math.round(v0.height*k)+'px';
+    var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    return pg.render({canvasContext:x,viewport:v}).promise.then(function(){h.appendChild(c);h.setAttribute('data-rendered','1');});
+  }).catch(function(){h._r=0;});
+}
+VP.closeViewer=function(){
+  var m=$('vp-viewer');if(m)m.remove();
+  if(VP.viewer){try{if(VP.viewer.obs)VP.viewer.obs.disconnect();}catch(e){}try{if(VP.viewer.pdf)VP.viewer.pdf.destroy();}catch(e){}VP.viewer=null;}
+  document.removeEventListener('keydown',escClose);
+};
+// طباعة: كل الصفحات صور في نافذة طباعة (تعمل على كل المتصفحات دون قارئ PDF مدمج)
+VP.print=function(id){
+  var f=VP.find(id);if(!f)return Promise.resolve();
+  var w=window.open('','_blank','width=900,height=1000');
+  if(!w){alert(T('اسمح بالنوافذ المنبثقة للطباعة','Allow pop-ups to print'));return Promise.resolve();}
+  try{w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+E(f.fileName||'')+'</title></head><body style="font-family:Cairo,sans-serif;padding:30px;text-align:center">⏳ '+T('جارٍ التجهيز للطباعة...','Preparing to print...')+'</body></html>');w.document.close();}catch(e){}
+  return Promise.all([VP.getBytes(f),loadLib()]).then(function(r){
+    return r[1].getDocument({data:new Uint8Array(r[0])}).promise;
+  }).then(function(pdf){
+    var imgs=[],chain=Promise.resolve();
+    var one=function(i){return pdf.getPage(i).then(function(pg){
+      var v0=pg.getViewport({scale:1}),k=Math.min(2,1500/Math.max(v0.width,v0.height)),v=pg.getViewport({scale:k}),c=document.createElement('canvas');
+      c.width=Math.round(v.width);c.height=Math.round(v.height);var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+      return pg.render({canvasContext:x,viewport:v}).promise.then(function(){imgs.push({src:c.toDataURL('image/jpeg',0.9),r:v0.width/v0.height});});
+    });};
+    for(var i=1;i<=pdf.numPages;i++)(function(i){chain=chain.then(function(){return one(i);});})(i);
+    return chain.then(function(){try{pdf.destroy();}catch(e){}return imgs;});
+  }).then(function(imgs){
+    var html='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>'+E(f.fileName||'')+'</title><style>@page{margin:0}*{box-sizing:border-box}body{margin:0;background:#fff}'
+      +'img{display:block;width:100%;height:auto;page-break-after:always;break-after:page}img:last-child{page-break-after:auto;break-after:auto}'
+      +'.np{padding:8px;text-align:center}@media print{.np{display:none}}</style></head><body>'
+      +'<div class="np"><button onclick="window.print()">🖨️ '+T('طباعة','Print')+'</button></div>'
+      +imgs.map(function(im){return '<img data-vp-print="1" src="'+im.src+'">';}).join('')
+      +'<script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>';
+    w.document.open();w.document.write(html);w.document.close();
+  }).catch(function(e){try{w.close();}catch(x){}alert(incompleteMsg(e));});
+};
+
+/* =====================================================================
+   نافذة الرفع: اختيار ملفات ← قراءة وكشف التاريخ ← معاينة صف لكل ملف (تاريخ مطلوب + ملاحظة) ← حفظ
+   ===================================================================== */
+VP.rows=[];VP.saving=false;
+function css(){
+  if($('vp-css'))return;
+  var s=document.createElement('style');s.id='vp-css';
+  s.textContent='#vp-up .vp-row{border:1px solid var(--br);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff}'
+    +'#vp-up .vp-row.bad{border-color:#EF9A9A;background:#FFF5F5}#vp-up .vp-row.ok{border-color:#A5D6A7}'
+    +'#vp-up .vp-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}'
+    +'#vp-up .vp-g label{display:block;font-size:11px;font-weight:700;color:var(--tm);margin-bottom:3px}'
+    +'#vp-up .vp-g input{width:100%;padding:7px 9px;border:1.5px solid var(--br);border-radius:7px;font-family:inherit;font-size:12px}'
+    +'#vp-up .vp-h{font-size:11px;margin-top:6px;line-height:1.7}.vp-spin{display:inline-block;width:12px;height:12px;border:2px solid #B71C1C;border-top-color:transparent;border-radius:50%;animation:imgxspin .8s linear infinite;vertical-align:-2px}';
+  document.head.appendChild(s);
+}
+VP.openUpload=function(){
+  if(!VP.canUpload()){alert(T('ليس لديك صلاحية لهذا الإجراء','You do not have permission for this action'));return;}
+  css();
+  var m=$('vp-up');if(m)m.remove();
+  m=document.createElement('div');m.id='vp-up';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9998;display:flex;align-items:center;justify-content:center;padding:10px';
+  m.innerHTML='<div style="background:var(--b);border-radius:12px;max-width:760px;width:100%;max-height:94vh;display:flex;flex-direction:column;overflow:hidden">'
+    +'<div style="padding:12px 16px;border-bottom:2px solid var(--bd);display:flex;justify-content:space-between;align-items:center;background:#fff"><b>📄 <span>رفع تقرير زيارة (PDF)</span></b><button class="btn bsm" style="background:#888;color:#fff" id="vp-up-x">إغلاق</button></div>'
+    +'<div style="padding:12px 16px;overflow:auto;flex:1">'
+    +'<div style="font-size:12px;color:var(--tm);line-height:1.8;margin-bottom:8px"><span>اختر ملفاً أو عدة ملفات PDF لتقارير زيارة محفوظة. يُقرأ كل ملف على جهازك لاكتشاف تاريخ الزيارة (ميلادي) — راجع التاريخ قبل الحفظ. الحد الأقصى للملف 10 MB.</span></div>'
+    +'<input type="file" id="vp-file" accept="application/pdf,.pdf" multiple style="display:none">'
+    +'<button class="btn" id="vp-pick" style="background:#B71C1C;color:#fff">📎 <span>اختيار ملفات PDF</span></button>'
+    +'<div id="vp-rows" style="margin-top:12px"></div></div>'
+    +'<div style="padding:10px 16px;border-top:2px solid var(--bd);background:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn bp" id="vp-save" disabled>💾 <span>حفظ التقارير</span></button><span id="vp-sum" style="font-size:12px;color:var(--tl)"></span></div></div>';
+  document.body.appendChild(m);
+  VP.rows=[];VP.saving=false;
+  $('vp-up-x').onclick=VP.closeUpload;
+  $('vp-pick').onclick=function(){$('vp-file').click();};
+  $('vp-file').onchange=function(){VP.addFiles([].slice.call(this.files));this.value='';};
+  $('vp-save').onclick=VP.save;
+  renderRows();
+};
+VP.closeUpload=function(){
+  if(VP.saving&&!confirm(T('الرفع جارٍ — الإغلاق الآن لن يلغيه لكن لن تتابع حالته. إغلاق؟','Upload in progress — closing will not cancel it but you will not see its status. Close?')))return;
+  var m=$('vp-up');if(m)m.remove();
+  VP.rows=[];
+};
+function dupOf(r){
+  var hit=null;
+  VP.entries.forEach(function(f){if(f.fileName===r.name&&f.size===r.size)hit=f;});
+  if(!hit)VP.rows.forEach(function(o){if(o!==r&&o.name===r.name&&o.size===r.size&&o.status!=='removed')hit=hit||{visitDate:o.date};});
+  return hit;
+}
+VP.addFiles=function(files){
+  css();
+  files.forEach(function(file){
+    if(VP.rows.filter(function(r){return r.status!=='removed';}).length>=VP.MAX_FILES){alert(T('الحد الأقصى '+VP.MAX_FILES+' ملفاً في الدفعة الواحدة','At most '+VP.MAX_FILES+' files per batch'));return;}
+    var r={id:db.collection(COLL).doc().id,file:file,name:file.name||'report.pdf',size:file.size||0,status:'reading',date:'',note:'',visitor:'',branch:'',text:'',pages:0,conf:'none',src:'',hint:'',err:'',prog:0,total:0};
+    VP.rows.push(r);
+    var isPdf=file.type==='application/pdf'||/\.pdf$/i.test(r.name);
+    if(!isPdf){r.status='error';r.err='notpdf';}
+    else if(r.size>VP.MAX_BYTES){r.status='error';r.err='toobig';}
+    else if(r.size<=0){r.status='error';r.err='empty';}
+    renderRows();
+    if(r.status==='error')return;
+    VP.extract(file).then(function(x){
+      if(r.status==='removed')return;
+      if(x.err==='notpdf'){r.status='error';r.err='notpdf';renderRows();return;}
+      r.pages=x.pages;r.text=snippet(x.text);r.textOk=x.textOk;r.readErr=x.err;
+      var d=VP.detect(x.text,r.name,x.raw);
+      if(d.date){r.date=d.date;r.conf=d.conf;r.src=d.src;r.amb=d.amb;r.hijri=d.hijri;}
+      r.visitor=d.visitor||'';r.branch=d.branch||'';r.status='ready';
+      renderRows();
+    });
+  });
+};
+function errText(r){
+  return r.err==='toobig'?T('الملف أكبر من 10 MB — الحد الأقصى المسموح 10 MB','The file is larger than 10 MB — the maximum allowed is 10 MB')
+    :r.err==='notpdf'?T('الملف ليس PDF صالحاً','The file is not a valid PDF')
+    :r.err==='empty'?T('الملف فارغ','The file is empty'):(r.err||'');
+}
+function hintHtml(r){
+  var h=[];
+  if(r.status==='ready'){
+    if(r.date){
+      var how=r.src==='manual'?'تاريخ مُدخل يدوياً':r.hijri?'تحويل من تاريخ هجري':r.src==='name'?'اكتُشف من اسم الملف':'اكتُشف من نص الملف';
+      h.push('<span style="color:'+(r.conf==='high'?'#1B5E20':'#E65100')+'">✔ '+how+(r.conf==='high'?'':' — راجعه')+'</span>');
+      if(r.amb)h.push('<span style="color:#E65100">⚠ ترتيب اليوم والشهر غير مؤكد (يوم/شهر/سنة)</span>');
+    }else h.push('<span style="color:#B71C1C">لم يُكتشف تاريخ الزيارة — أدخله يدوياً</span>');
+    if(!r.textOk)h.push('<span style="color:#E65100">تعذّرت قراءة النص (ملف ممسوح أو محمي أو قارئ PDF غير متاح) — البحث بالنص غير متاح لهذا الملف</span>');
+    else if(!r.text)h.push('<span style="color:#E65100">لا نص في الملف (صورة ممسوحة) — البحث بالنص غير متاح لهذا الملف</span>');
+    if(r.date&&r.date>today())h.push('<span style="color:#E65100">⚠ التاريخ في المستقبل</span>');
+    var dup=dupOf(r);if(dup)h.push('<span style="color:#E65100"><span>⚠ يبدو أن هذا الملف مرفوع سابقاً</span> — <span>تاريخ الزيارة:</span> '+E(dup.visitDate||'')+'</span>');
+  }
+  return h.join('<br>');
+}
+function valid(r){return r.status==='ready'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&validYMDLoose(r.date);}
+function validYMDLoose(s){var p=s.split('-').map(Number);var d=new Date(Date.UTC(p[0],p[1]-1,p[2]));return p[0]>=2000&&p[0]<=2100&&d.getUTCMonth()===p[1]-1&&d.getUTCDate()===p[2];}
+function renderRows(){
+  var box=$('vp-rows');if(!box)return;
+  var rows=VP.rows.filter(function(r){return r.status!=='removed';});
+  if(!rows.length){box.innerHTML='<div style="text-align:center;color:var(--tl);padding:18px;font-size:12px"><span>لم تُختر ملفات بعد</span></div>';updSave();return;}
+  var busy=VP.saving;
+  box.innerHTML=rows.map(function(r){
+    var st='',cls='';
+    if(r.status==='reading')st='<span class="vp-spin"></span> <span>جارٍ قراءة الملف...</span>';
+    else if(r.status==='error'){st='<span style="color:#B71C1C">'+E(errText(r))+'</span>';cls='bad';}
+    else if(r.status==='uploading'||r.status==='slow'){
+      st='<span class="vp-spin"></span> <span>جارٍ الرفع</span> ('+r.prog+'/'+r.total+')';
+      if(r.status==='slow')st+='<div class="vp-h" style="color:#E65100">⏳ <span>الاتصال بطيء — الملف يُرفع تلقائياً عند توفر الاتصال. لا تُعد الرفع.</span> '
+        +'<button class="btn bsm bo" data-vpa="retry" data-i="'+r.id+'">🔁 <span>إعادة المحاولة</span></button> <button class="btn bsm bo" data-vpa="wait" data-i="'+r.id+'"><span>متابعة الانتظار</span></button></div>';
+    }
+    else if(r.status==='done'){st='<span style="color:#1B5E20">✅ <span>تم الحفظ</span></span>';cls='ok';}
+    else if(r.status==='failed'){st='<span style="color:#B71C1C">⚠ <span>تعذّر الرفع</span>: '+E(r.err||'')+'</span> <button class="btn bsm bo" data-vpa="retry" data-i="'+r.id+'">🔁 <span>إعادة المحاولة</span></button>';cls='bad';}
+    var editable=r.status==='ready';
+    var fields=(r.status==='ready'||r.status==='failed'||r.status==='uploading'||r.status==='slow'||r.status==='done')?
+      '<div class="vp-g">'
+      +'<div><label>تاريخ الزيارة (ميلادي) *</label><input type="date" data-vpf="date" data-i="'+r.id+'" value="'+E(r.date)+'"'+(editable?'':' disabled')+' required></div>'
+      +'<div><label>ملاحظة (اختياري)</label><input type="text" data-vpf="note" data-i="'+r.id+'" maxlength="300" value="'+E(r.note)+'"'+(editable?'':' disabled')+'></div>'
+      +'<div><label>الفرع (اختياري)</label><input type="text" data-vpf="branch" data-i="'+r.id+'" maxlength="40" value="'+E(r.branch)+'"'+(editable?'':' disabled')+'></div>'
+      +'<div><label>مشرف الزيارة (اختياري)</label><input type="text" data-vpf="visitor" data-i="'+r.id+'" maxlength="40" value="'+E(r.visitor)+'"'+(editable?'':' disabled')+'></div></div>':'';
+    return '<div class="vp-row '+cls+'" data-id="'+r.id+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><div style="font-weight:800;font-size:13px;word-break:break-all" dir="ltr">📄 '+E(r.name)+'</div>'
+      +'<div style="font-size:11px;color:var(--tl)">'+mb(r.size)+(r.pages?' · '+r.pages+' <span>صفحة</span>':'')+'</div></div>'
+      +(!busy&&r.status!=='done'?'<button class="btn bsm bo" data-vpa="rm" data-i="'+r.id+'" aria-label="إزالة">✕</button>':'')+'</div>'
+      +'<div class="vp-h">'+st+'</div>'+fields
+      +(r.status==='ready'?'<div class="vp-h" data-vph="1">'+hintHtml(r)+'</div>':'')+'</div>';
+  }).join('');
+  updSave();
+}
+function updSave(){
+  var b=$('vp-save'),sum=$('vp-sum');if(!b)return;
+  var rows=VP.rows.filter(function(r){return r.status!=='removed';});
+  var ready=rows.filter(function(r){return r.status==='ready'||r.status==='failed';});
+  var okc=rows.filter(valid).length;
+  var failed=rows.filter(function(r){return r.status==='failed';}).length;
+  var missing=rows.filter(function(r){return r.status==='ready'&&!valid(r);}).length;
+  b.disabled=VP.saving||(okc+failed)===0||missing>0;
+  if(sum)sum.textContent=VP.saving?'':rows.length?(okc+failed)+' / '+rows.length+(missing?' — '+T('أدخل تاريخ الزيارة لكل ملف','Enter the visit date for every file'):''):'';
+  var done=rows.length&&rows.every(function(r){return r.status==='done'||r.status==='error';});
+  if(done&&!VP.saving)b.style.display='none';else b.style.display='';
+}
+document.addEventListener('input',function(e){
+  var t=e.target;if(!t||!t.getAttribute||!t.closest||!t.closest('#vp-up'))return;
+  var k=t.getAttribute('data-vpf');if(!k)return;
+  var r=VP.rows.filter(function(x){return x.id===t.getAttribute('data-i');})[0];if(!r)return;
+  r[k]=k==='date'?t.value:ld(t.value);
+  if(k==='date'){r.conf='high';r.src='manual';r.hijri=false;r.amb=false;}
+  updSave();
+  // تحديث التلميح دون إعادة بناء الحقول (لا نفقد المؤشر)
+  var row=t.closest('.vp-row'),hh=row?row.querySelector('[data-vph]'):null;if(k==='date'&&hh)hh.innerHTML=hintHtml(r);
+});
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('[data-vpa]'):null;
+  if(!b||!b.closest('#vp-up'))return;
+  var r=VP.rows.filter(function(x){return x.id===b.getAttribute('data-i');})[0];if(!r)return;
+  var a=b.getAttribute('data-vpa');
+  if(a==='rm'){r.status='removed';renderRows();}
+  else if(a==='retry'){if(typeof IMGX!=='undefined'&&IMGX.reconnect)IMGX.reconnect();if(r.status==='failed'){VP.saving=true;uploadOne(r).then(function(){VP.saving=false;finish();});}else{r._tick=(r._tick||0)+1;kick(r);}}
+  else if(a==='wait'){r.status='uploading';arm(r);renderRows();}
+});
+
+/* ---------- الحفظ ---------- */
+function readB64(file){
+  return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){var s=String(fr.result),i=s.indexOf(',');res(i>=0?s.slice(i+1):s);};fr.onerror=function(){rej(new Error('read-failed'));};fr.readAsDataURL(file);});
+}
+function arm(r){
+  clearTimeout(r._timer);
+  r._timer=setTimeout(function(){if(r.status==='uploading'){r.status='slow';renderRows();}},VP.slowMs);
+}
+function kick(r){r.status='uploading';arm(r);renderRows();if(typeof IMGX!=='undefined'&&IMGX.reconnect)IMGX.reconnect();}
+function uploadOne(r){
+  r.err='';r.status='uploading';r.prog=0;arm(r);renderRows();
+  return readB64(r.file).then(function(b64){
+    var parts=[];for(var i=0;i<b64.length;i+=VP.CHUNK)parts.push(b64.substring(i,i+VP.CHUNK));
+    r.total=parts.length+1;r.prog=r.prog||0;
+    var uid=CU._id,i2=0;
+    // القطع بتوازي 3؛ المعرّفات ثابتة (fileId_idx) فإعادة المحاولة لا تكرر شيئاً
+    var worker=function(){
+      if(i2>=parts.length)return Promise.resolve();
+      var idx=i2++;
+      if(r.doneIdx&&r.doneIdx[idx])return worker();
+      return db.collection(CH).doc(r.id+'_'+idx).set({fileId:r.id,idx:idx,data:parts[idx],uploadedBy:uid}).then(function(){
+        (r.doneIdx||(r.doneIdx={}))[idx]=1;r.prog=Object.keys(r.doneIdx).length;arm(r);renderRows();return worker();
+      });
+    };
+    return Promise.all([worker(),worker(),worker()]).then(function(){
+      var meta={visitDate:r.date,fileName:String(r.name).slice(0,200),size:r.size,chunks:parts.length,pages:r.pages||0,uploadedBy:uid,uploadedByName:CU.name||'',
+        createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+      if(r.note)meta.note=r.note.slice(0,300);
+      if(r.branch)meta.branch=r.branch.slice(0,40);
+      if(r.visitor)meta.visitor=r.visitor.slice(0,40);
+      if(r.text)meta.text=r.text;
+      return db.collection(COLL).doc(r.id).set(meta);
+    });
+  }).then(function(){
+    clearTimeout(r._timer);r.status='done';r.prog=r.total;renderRows();
+  },function(e){
+    clearTimeout(r._timer);
+    // إعادة محاولة بعد أن وصلت الكتابة فعلاً: القواعد ترفض التعديل المختلف رغم أن الملف محفوظ ← نتحقق بالقراءة
+    if(r._retried&&e&&e.code==='permission-denied'){
+      return db.collection(COLL).doc(r.id).get().then(function(d){if(d.exists){r.status='done';}else{r.status='failed';r.err=(e&&e.message)||String(e);}renderRows();},function(){r.status='failed';r.err=(e&&e.message)||String(e);renderRows();});
+    }
+    r._retried=true;r.status='failed';r.err=(e&&e.message)||String(e);renderRows();
+  });
+}
+function finish(){
+  var rows=VP.rows.filter(function(r){return r.status!=='removed';});
+  var okc=rows.filter(function(r){return r.status==='done';}).length,bad=rows.filter(function(r){return r.status==='failed';}).length;
+  VP.saving=false;renderRows();
+  if(okc){refreshList();}
+  var sum=$('vp-sum');
+  if(sum)sum.innerHTML=(okc?'<span style="color:#1B5E20">✅ '+okc+' <span>تقرير محفوظ</span></span>':'')+(bad?' <span style="color:#B71C1C">⚠ '+bad+' <span>تعذّر رفعها</span></span>':'');
+}
+VP.save=function(){
+  if(VP.saving)return Promise.resolve();                    // لا حفظ مزدوج
+  if(!VP.canUpload()){alert(T('ليس لديك صلاحية لهذا الإجراء','You do not have permission for this action'));return Promise.resolve();}
+  var todo=VP.rows.filter(function(r){return valid(r)||r.status==='failed';});
+  if(!todo.length)return Promise.resolve();
+  VP.saving=true;updSave();renderRows();
+  var chain=Promise.resolve();
+  todo.forEach(function(r){chain=chain.then(function(){return uploadOne(r);});});
+  return chain.then(function(){finish();});
+};
+window.addEventListener('beforeunload',function(e){if(VP.saving){e.preventDefault();e.returnValue='';return '';}});
+
+/* ---------- تعديل بيانات ملف محفوظ (تاريخ/ملاحظة/فرع/مشرف) ---------- */
+VP.openEdit=function(id){
+  var f=VP.find(id);if(!f)return;
+  if(!VP.canUpload()){alert(T('ليس لديك صلاحية لهذا الإجراء','You do not have permission for this action'));return;}
+  css();
+  var old=$('vp-edit');if(old)old.remove();
+  var m=document.createElement('div');m.id='vp-edit';m.setAttribute('role','dialog');
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:10px';
+  m.innerHTML='<div id="vp-up" style="background:var(--b);border-radius:12px;max-width:460px;width:100%;padding:14px 16px">'
+    +'<div style="font-weight:900;margin-bottom:4px">✏️ <span>تعديل بيانات التقرير</span></div><div style="font-size:11px;color:var(--tl);margin-bottom:6px" dir="ltr">'+E(f.fileName||'')+'</div>'
+    +'<div class="vp-g" style="grid-template-columns:1fr 1fr">'
+    +'<div><label>تاريخ الزيارة (ميلادي) *</label><input type="date" id="vp-e-date" value="'+E(f.visitDate||'')+'" required></div>'
+    +'<div><label>ملاحظة (اختياري)</label><input type="text" id="vp-e-note" maxlength="300" value="'+E(f.note||'')+'"></div>'
+    +'<div><label>الفرع (اختياري)</label><input type="text" id="vp-e-branch" maxlength="40" value="'+E(f.branch||'')+'"></div>'
+    +'<div><label>مشرف الزيارة (اختياري)</label><input type="text" id="vp-e-visitor" maxlength="40" value="'+E(f.visitor||'')+'"></div></div>'
+    +'<div style="display:flex;gap:8px;margin-top:12px"><button class="btn bp" id="vp-e-save">💾 <span>حفظ</span></button><button class="btn bsm" style="background:#888;color:#fff" id="vp-e-x">إغلاق</button></div></div>';
+  document.body.appendChild(m);
+  $('vp-e-x').onclick=function(){m.remove();};
+  $('vp-e-save').onclick=function(){
+    var d=$('vp-e-date').value;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!validYMDLoose(d)){alert(T('تاريخ الزيارة مطلوب','The visit date is required'));return;}
+    var upd={visitDate:d,note:ld($('vp-e-note').value).trim().slice(0,300),branch:ld($('vp-e-branch').value).trim().slice(0,40),visitor:ld($('vp-e-visitor').value).trim().slice(0,40),
+      updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:CU._id};
+    $('vp-e-save').disabled=true;
+    db.collection(COLL).doc(id).update(upd).then(function(){m.remove();refreshList();},function(e){$('vp-e-save').disabled=false;alert(T('تعذّر الحفظ: ','Could not save: ')+(e&&e.message||e));});
+  };
+};
+
+/* ---------- حذف (الوثيقة والقطع في دفعة واحدة) ---------- */
+VP.remove=function(id){
+  var f=VP.find(id);if(!f)return Promise.resolve();
+  if(!VP.canDelete()){alert(T('ليس لديك صلاحية لهذا الإجراء','You do not have permission for this action'));return Promise.resolve();}
+  if(!confirm(T('حذف تقرير الزيارة PDF «'+(f.fileName||'')+'» بتاريخ '+(f.visitDate||'')+' نهائياً؟','Delete the visit report PDF "'+(f.fileName||'')+'" dated '+(f.visitDate||'')+' permanently?')))return Promise.resolve();
+  var b=db.batch();
+  for(var i=0;i<(f.chunks||0);i++)b.delete(db.collection(CH).doc(id+'_'+i));
+  b.delete(db.collection(COLL).doc(id));
+  return b.commit().then(function(){
+    delete _cache[id];
+    try{if(typeof sdAuditLog==='function')sdAuditLog('delete',COLL,id,'حذف تقرير زيارة PDF — '+(f.fileName||'')+' ('+(f.visitDate||'')+')');}catch(e){}
+    refreshList();
+  }).catch(function(e){alert(T('تعذّر الحذف: ','Could not delete: ')+(e&&e.message||e));});
+};
+
+/*i18n:begin*/
+try{i18nAdd({
+  "📄 رفع تقرير زيارة (PDF)":"📄 Upload a visit report (PDF)",
+  "رفع تقرير زيارة (PDF)":"Upload a visit report (PDF)",
+  "بحث":"Search",
+  "النوع":"Type",
+  "زيارات المنصة":"Platform visits",
+  "ملفات PDF":"PDF files",
+  "بحث في التاريخ أو الفرع أو المشرف أو نص التقرير":"Search by date, branch, supervisor or report text",
+  "اختر ملفاً أو عدة ملفات PDF لتقارير زيارة محفوظة. يُقرأ كل ملف على جهازك لاكتشاف تاريخ الزيارة (ميلادي) — راجع التاريخ قبل الحفظ. الحد الأقصى للملف 10 MB.":"Choose one or several PDF files of saved visit reports. Each file is read on your device to detect the visit date (Gregorian) — check the date before saving. Maximum 10 MB per file.",
+  "📎 اختيار ملفات PDF":"📎 Choose PDF files",
+  "اختيار ملفات PDF":"Choose PDF files",
+  "💾 حفظ التقارير":"💾 Save the reports",
+  "حفظ التقارير":"Save the reports",
+  "لم تُختر ملفات بعد":"No files chosen yet",
+  "جارٍ قراءة الملف...":"Reading the file...",
+  "جارٍ الرفع":"Uploading",
+  "الاتصال بطيء — الملف يُرفع تلقائياً عند توفر الاتصال. لا تُعد الرفع.":"The connection is slow — the file uploads automatically when the connection returns. Do not upload it again.",
+  "🔁 إعادة المحاولة":"🔁 Retry",
+  "إعادة المحاولة":"Retry",
+  "متابعة الانتظار":"Keep waiting",
+  "✅ تم الحفظ":"✅ Saved",
+  "تم الحفظ":"Saved",
+  "تعذّر الرفع":"Upload failed",
+  "تقرير محفوظ":"report(s) saved",
+  "تعذّر رفعها":"failed",
+  "تاريخ الزيارة (ميلادي) *":"Visit date (Gregorian) *",
+  "ملاحظة (اختياري)":"Note (optional)",
+  "الفرع (اختياري)":"Branch (optional)",
+  "مشرف الزيارة (اختياري)":"Visit supervisor (optional)",
+  "تاريخ مُدخل يدوياً":"Date entered manually",
+  "تحويل من تاريخ هجري":"Converted from a Hijri date",
+  "اكتُشف من اسم الملف":"Detected from the file name",
+  "اكتُشف من نص الملف":"Detected from the file text",
+  "— راجعه":"— please check it",
+  "⚠ ترتيب اليوم والشهر غير مؤكد (يوم/شهر/سنة)":"⚠ Day/month order is uncertain (assumed day/month/year)",
+  "لم يُكتشف تاريخ الزيارة — أدخله يدوياً":"The visit date was not detected — enter it manually",
+  "تعذّرت قراءة النص (ملف ممسوح أو محمي أو قارئ PDF غير متاح) — البحث بالنص غير متاح لهذا الملف":"The text could not be read (scanned or protected file, or the PDF reader is unavailable) — text search is not available for this file",
+  "لا نص في الملف (صورة ممسوحة) — البحث بالنص غير متاح لهذا الملف":"The file has no text (scanned image) — text search is not available for this file",
+  "⚠ التاريخ في المستقبل":"⚠ The date is in the future",
+  "⚠ يبدو أن هذا الملف مرفوع سابقاً":"⚠ This file seems to have been uploaded before",
+  "تاريخ الزيارة:":"Visit date:",
+  "إزالة":"Remove",
+  "زيارة":"Visit",
+  "صفحة":"page(s)",
+  "الفرع:":"Branch:",
+  "المشرف:":"Supervisor:",
+  "👁️ عرض":"👁️ View",
+  "عرض":"View",
+  "تنزيل":"Download",
+  "✏️ تعديل":"✏️ Edit",
+  "تعديل":"Edit",
+  "🗑️ حذف":"🗑️ Delete",
+  "حذف":"Delete",
+  "🖨️ طباعة":"🖨️ Print",
+  "طباعة":"Print",
+  "رُفع بواسطة:":"Uploaded by:",
+  "بلا نص قابل للبحث":"no searchable text",
+  "جارٍ التحميل...":"Loading...",
+  "✏️ تعديل بيانات التقرير":"✏️ Edit the report details",
+  "تعديل بيانات التقرير":"Edit the report details",
+  "حفظ":"Save",
+  "إغلاق":"Close"
+},{
+  "زيارة مسجلة":"recorded visit(s)",
+  "ملف PDF":"PDF file(s)",
+  "تعذّر تحميل ملفات PDF":"Could not load the PDF files",
+  "عرض أحدث":"Showing the latest",
+  "ملفاً":"file(s)"
+});}catch(e){}
+/*i18n:end*/
+try{if(typeof I18N_PAT!=='undefined'){
+  I18N_PAT.push([/^(\d+)\s+صفحة$/,function(m){return m[1]+' page(s)';}]);
+}}catch(e){}
 })();
 
 </script>
