@@ -1,380 +1,1171 @@
 rules_version = '2';
-// قواعد Firestore لمنصة حباق — مشروع habaq-b707c
-// صلاحيات حسب الدور + صلاحيات فردية لكل مستخدم (users/{uid}.perms).
+
+// قواعد Firestore الموحدة لمنصات حباق وسدف ولانتيكو (brands-ops)
+// نسخة القواعد: 2026-12-07b (google-reviews + حقول التقرير الجزئي partial/note في الملخص) — سابقاً: 2026-12-07 (google-reviews) — أُضيفت google_reviews و google_reviews_history (تقييمات Google المستوردة من ملف JSON). يجب نشر هذه القواعد على مشاريع Firebase الثلاثة قبل نشر التطبيق.
+// (سابقاً: 2026-12-06 (visit-pdf) — visit_report_files و visit_report_chunks.)
+// تُنشر هذه القواعد نفسها على مشاريع Firebase الثلاثة؛ كل براند في مشروع مستقل، فعزل البراندات
+// يأتي من أن حسابات موظفي كل براند موجودة في مشروع براندهم فقط.
 //
-// النموذج:
-//  - مستخدم بلا perms: تعمل قواعد دوره كما كانت حرفياً (لا تغيير على المستخدمين الحاليين).
-//  - مستخدم لديه perms (قائمة مفاتيح): تصبح perms المرجع الوحيد لصلاحياته في المجموعات المذكورة أدناه.
-//    مفاتيح الصفحات (مثل hr-payroll) تمنح القراءة، ومفاتيح البيانات (مثل edit:payroll) تمنح الكتابة.
-//  - مدير الفرع يتجاوز دائماً ولا يتقيّد بـ perms.
-//  - لا يستطيع أي مستخدم تعديل role أو isAdmin أو allowEdit أو allowDelete أو perms في وثيقته بنفسه.
-//
-// ملاحظة: شروط الدور القديمة لا تُمرَّر كوسائط دوال (تُقيَّم مبكراً)، بل تُكتب بصيغة:
-//   hasPerms() ? perm('x') : <الشرط القديم>
-//
-// هذا الملف لا يُطبَّق تلقائياً من GitHub — يُلصق في Firebase Console ← Firestore ← Rules ثم Publish.
+// النموذج: لكل مستخدم حقل perms (قائمة مفاتيح الصلاحيات التي عُلِّمت له من شاشة المستخدمين).
+//  • إن وُجد perms فهو المرجع الوحيد لصلاحيات البيانات المذكورة أدناه (بدل الدور).
+//  • إن لم يوجد perms (مستخدمون قدامى) تعمل قواعد الدور القديمة كما هي تمامًا.
+//  • مدير الفرع (branch_manager) له كل الصلاحيات دائمًا ولا يتقيّد بـ perms.
+//  • المستخدمون وسجل العمليات لمدير الفرع فقط ولا تُفوَّض.
+//  • owner_viewer: قراءة كل شيء دون أي كتابة أو إضافة (لا يدخل في isStaff عمداً).
+//  • visit_supervisor (مشرف الزيارات): محصور في الزيارات والمخالفات والصيانة والنماذج.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ===== الدوال المساعدة =====
+    // ================= الدوال الأساسية =================
     function isSignedIn() {
       return request.auth != null;
     }
 
-    // وثيقة المستخدم الحالي
-    function me() {
+    function userDoc() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
     function userRole() {
-      return me().role;
+      return userDoc().role;
     }
 
-    function hasRole(wanted) {
-      return isSignedIn() && userRole() in wanted;
+    // موظف حقيقي: له وثيقة في users ودور معروف (حساب Firebase وحده لا يكفي)
+    // ملاحظة: owner_viewer غير مدرج هنا عمداً حتى لا يملك أي صلاحية كتابة تمر عبر isStaff()
+    function isStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userRole() in ['branch_manager', 'cashier', 'shift_supervisor', 'visit_supervisor', 'store_manager',
+                          'hr_manager', 'purchases_rep', 'accountant', 'finance_manager'];
     }
 
-    function isManager() {
-      return hasRole(['branch_manager']);
+    // مشاهد (قراءة فقط لكل شيء، بلا كتابة)
+    function isViewer() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userRole() in ['owner_viewer', 'owner'];   // owner = الاسم القديم في حباق
     }
 
-    // هل يعمل المستخدم بصلاحيات فردية؟ (حقل perms قائمة)
-    function hasPerms() {
-      return isSignedIn() && me().get('perms', null) is list;
+    function isAdmin()          { return isStaff() && userRole() == 'branch_manager'; }
+    function isPurchasesRep()   { return isStaff() && userRole() == 'purchases_rep'; }
+    function isAccountant()     { return isStaff() && userRole() == 'accountant'; }
+    function isFinanceManager() { return isStaff() && userRole() == 'finance_manager'; }
+    function isHR()             { return isStaff() && userRole() == 'hr_manager'; }
+    function isCashier()        { return isStaff() && userRole() in ['cashier', 'shift_supervisor']; }   // مشرف الوردية يعمل بقالب الكاشير نفسه + تقارير الورديات
+    function isVisitSup()       { return isStaff() && userRole() == 'visit_supervisor'; }
+    // مشرف الزيارات محصور دائماً في الزيارات والمخالفات والصيانة (انظر مجموعات التشغيل أدناه)، حتى لو عُلِّمت له perms:
+    // الصفحات الإضافية تُمنح بمفاتيح صريحة تُفحص في visitExtra() ولا تُسقط التقييد
+    function visitRestricted()  { return isVisitSup(); }
+
+    // ================= الصلاحيات الفردية =================
+    function perms()    { return userDoc().get('perms', null); }
+    function hasPerms() { return perms() != null; }
+    function perm(k)    { return hasPerms() && perms().hasAny([k]); }
+    function permAny(ks){ return hasPerms() && perms().hasAny(ks); }
+
+    // صلاحيات التعديل والحذف على البيانات المالية:
+    // قديماً: مدير الفرع + مدير الحسابات دائماً، والمحاسب فقط إذا منحه مدير الفرع الصلاحية
+    function finEdit() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('edit:finance')
+        : (isFinanceManager() || (isAccountant() && userDoc().get('allowEdit', false) == true))));
+    }
+    function finDelete() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('delete:finance')
+        : (isFinanceManager() || (isAccountant() && userDoc().get('allowDelete', false) == true))));
     }
 
-    // قائمة الصلاحيات الفردية
-    function perms() {
-      return me().get('perms', []);
+    // ================= الموارد البشرية والرواتب =================
+    // قديماً — يراها: مدير الفرع + مدير الحسابات + مسؤول الموارد. يكتبها: مدير الفرع + مسؤول الموارد
+    function hrRead()  { return isAdmin() || isHR() || isFinanceManager(); }
+    function hrWrite() { return isAdmin() || isHR(); }
+    function hrEdit()   { return isAdmin() || (isStaff() && (hasPerms() ? perm('edit:hr') : hrWrite())); }
+    function hrDelete() { return isAdmin() || (isStaff() && (hasPerms() ? perm('delete:hr') : hrWrite())); }
+
+    match /hr_employees/{docId} {
+      // أي صفحة من صفحات الموارد تحتاج قائمة الموظفين (مشرف الزيارة لتسجيل المخالفات)
+      // مشرف الزيارات لا يقرأ هذه الوثيقة (رواتب/آيبان/هوية): يستعمل المرآة hr_employee_names أدناه، ولو علّم له المدير صفحة
+      // المخالفات (hr-violations) أو add:violation فلا تفتح له السجل الكامل؛ يحتاج مفتاح صفحة موارد صريحاً.
+      allow read: if isAdmin() || (isStaff() && (hasPerms()
+        ? (permAny(['hr-employees', 'hr-payroll', 'hr-eval', 'hr-advances',
+                    'hr-schedule-dining', 'hr-schedule-kitchen', 'edit:hr', 'delete:hr', 'edit:payroll', 'delete:payroll'])
+           || (perm('hr-violations') && !isVisitSup()))
+        : hrRead()));
+      allow create, update: if hrEdit();
+      allow delete: if hrDelete();
+    }
+    // مرآة الأسماء: معرّف الموظف نفسه + حقول الاسم/المسمى/القسم/الهوية/الجوال/الحالة فقط (لا راتب ولا آيبان ولا صورة).
+    // يقرؤها من يحتاج قائمة الموظفين لتسجيل المخالفات؛ يكتبها من يكتب hr_employees (التطبيق يحدّثها عند كل إنشاء/تعديل/حذف)
+    // والوثيقة __meta تعليم الترحيل الأولي (backfill) لمدير الفرع فقط.
+    function namesShapeOk() {
+      return request.resource.data.keys().hasOnly(['name', 'position', 'dept', 'iqamaNumber', 'phone', 'status', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name'])
+        && request.resource.data.name is string && request.resource.data.name.size() < 200;
+    }
+    match /hr_employee_names/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['hr-employees', 'hr-payroll', 'hr-eval', 'hr-advances', 'hr-violations', 'add:violation',
+                   'hr-schedule-dining', 'hr-schedule-kitchen', 'edit:hr', 'delete:hr', 'edit:payroll', 'delete:payroll'])
+        : (hrRead() || isVisitSup())));
+      allow create, update: if (docId != '__meta' && hrEdit() && namesShapeOk())
+        || (docId == '__meta' && isAdmin() && request.resource.data.keys().hasOnly(['v', 'at', 'n']));
+      allow delete: if docId != '__meta' && hrDelete();
+    }
+    match /hr_payroll/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['hr-payroll', 'edit:payroll', 'delete:payroll']) : hrRead()));
+      allow create, update: if isAdmin() || (isStaff() && (hasPerms() ? perm('edit:payroll') : hrWrite()));
+      allow delete: if isAdmin() || (isStaff() && (hasPerms() ? perm('delete:payroll') : hrWrite()));
+    }
+    match /hr_evaluations/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? perm('hr-eval') : hrRead()));
+      allow create, update: if hrEdit();
+      allow delete: if hrDelete();
+    }
+    match /hr_eval_settings/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? perm('hr-eval') : hrRead()));
+      allow create, update: if hrEdit();
+      allow delete: if hrDelete();
+    }
+    match /hr_advances/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? perm('hr-advances') : hrRead()));
+      allow create, update: if hrEdit();
+      allow delete: if hrDelete();
+    }
+    match /hr_schedules/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['hr-schedule-dining', 'hr-schedule-kitchen']) : hrRead()));
+      allow create, update: if hrEdit();
+      allow delete: if hrDelete();
+    }
+    match /hr_schedule_assignments/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['hr-schedule-dining', 'hr-schedule-kitchen']) : hrRead()));
+      allow create, update: if hrEdit();
+      allow delete: if hrDelete();
+    }
+    match /hr_violations/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? perm('hr-violations') : (hrRead() || isVisitSup())));
+      allow create: if isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['edit:hr', 'add:violation']) : (hrWrite() || isVisitSup())));
+      allow update: if hrEdit();
+      allow delete: if hrDelete();
     }
 
-    // يملك مفتاحاً محدداً
-    function perm(k) {
-      return hasPerms() && k in perms();
+    // ================= غرامات الجهات الحكومية (gov_fines) وإعداد فئة الغرامات البلدية =================
+    // يقرأ: مدير الفرع + مشرف الزيارات (+ من علّم له المدير صفحة gov-fines)، والمشاهد عبر قاعدة المشاهد العامة.
+    // يضيف: مدير الفرع ومشرف الزيارات (أو من يملك صفحة gov-fines بصلاحيات فردية). يعدّل: مدير الفرع، ومن أضاف السجل لسجله فقط.
+    // يحذف: مدير الفرع فقط. ربط المصروف (expenseId) لمدير الفرع فقط، فلا يستطيع غيره ادّعاء ترحيل محاسبي.
+    function govFineWriter() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('gov-fines') : isVisitSup()));
+    }
+    function govFineShapeOk() {
+      return request.resource.data.keys().hasOnly(['date', 'authority', 'violationNo', 'violationText', 'unit', 'qty', 'classUsed',
+          'suggestedAmount', 'amount', 'noticeNo', 'notes', 'status', 'paidDate', 'bearer', 'empId', 'empName', 'deadline',
+          'deadlineOpen', 'corrected', 'correctedDate', 'imageCount', 'expenseId', 'expenseAt',
+          'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['date', 'authority', 'amount', 'status', 'bearer', 'createdBy'])
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.authority in ['municipality', 'labor', 'civil_defense', 'health', 'zatca', 'other']
+        && request.resource.data.amount is number && request.resource.data.amount >= 0 && request.resource.data.amount < 100000000
+        && request.resource.data.status in ['registered', 'objection', 'paid', 'cancelled']
+        && request.resource.data.bearer in ['management', 'employee']
+        && (request.resource.data.bearer == 'management' || (request.resource.data.get('empId', '') is string && request.resource.data.get('empId', '') != ''))
+        && request.resource.data.get('qty', 1) is number && request.resource.data.get('qty', 1) >= 1 && request.resource.data.get('qty', 1) <= 100000
+        && request.resource.data.get('violationText', '') is string && request.resource.data.get('violationText', '').size() <= 1000
+        && request.resource.data.get('violationNo', '') is string && request.resource.data.get('violationNo', '').size() <= 30
+        && request.resource.data.get('noticeNo', '') is string && request.resource.data.get('noticeNo', '').size() <= 120
+        && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 3000
+        && request.resource.data.get('empName', '') is string && request.resource.data.get('empName', '').size() <= 200
+        && request.resource.data.get('deadline', '') is string && request.resource.data.get('deadline', '').size() <= 10
+        && request.resource.data.get('paidDate', '') is string && request.resource.data.get('paidDate', '').size() <= 10
+        && request.resource.data.get('deadlineOpen', false) is bool && request.resource.data.get('corrected', false) is bool
+        && request.resource.data.createdBy is string;
+    }
+    match /gov_fines/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? perm('gov-fines') : isVisitSup()));
+      allow create: if govFineWriter() && govFineShapeOk()
+        && (isAdmin() || (request.resource.data.createdBy == request.auth.uid && !('expenseId' in request.resource.data)));
+      allow update: if govFineWriter() && govFineShapeOk()
+        && request.resource.data.createdBy == resource.data.createdBy
+        && (isAdmin() || (resource.data.createdBy == request.auth.uid
+                          && request.resource.data.get('expenseId', null) == resource.data.get('expenseId', null)));
+      allow delete: if isAdmin();
+    }
+    // فئة الأمانة (1-5) المعتمدة لهذا البراند: يقرؤها من يرى الدليل أو السجل، ويعدّلها مدير الفرع فقط (وثيقة واحدة: municipal)
+    match /gov_fines_settings/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? permAny(['gov-fines', 'muni-guide']) : isVisitSup()));
+      allow create, update: if isAdmin() && docId == 'municipal'
+        && request.resource.data.keys().hasOnly(['municipalClass', 'municipalClassConfirmed', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.municipalClass is int && request.resource.data.municipalClass >= 1 && request.resource.data.municipalClass <= 5
+        && request.resource.data.municipalClassConfirmed is bool;
+      allow delete: if false;
     }
 
-    // يملك أي مفتاح من القائمة
-    function permAny(ks) {
-      return hasPerms() && perms().hasAny(ks);
+    // ================= إعداد بنود مهام الوردية (shift_task_config): وثيقة واحدة main لكل براند =================
+    // البنود المحذوفة لهذا البراند {removed: {kitchen|bar|bakery|hall: [معرّفات البنود]}} لا تُحتسب في نسبة الاكتمال.
+    // يقرؤها كل من يستعمل صفحة مهام الوردية (كل موظف؛ مشرف الزيارات بمفتاح opening صريح؛ المشاهد عبر قاعدة المشاهد العامة)،
+    // ويكتبها مدير الفرع فقط (لا مفتاح صلاحية جديد: edit:ops يملكه الكاشير). الشكل مفحوص؛ لا حذف للوثيقة (الاستعادة تفرّغ القائمة).
+    function stcShapeOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['removed', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && d.keys().hasAll(['removed'])
+        && d.removed is map
+        && d.removed.keys().hasOnly(['kitchen', 'bar', 'bakery', 'hall'])
+        && d.removed.get('kitchen', []) is list && d.removed.get('kitchen', []).size() <= 100
+        && d.removed.get('bar', []) is list && d.removed.get('bar', []).size() <= 100
+        && d.removed.get('bakery', []) is list && d.removed.get('bakery', []).size() <= 100
+        && d.removed.get('hall', []) is list && d.removed.get('hall', []).size() <= 100
+        && d.get('updatedBy', '') is string && d.get('updatedBy', '').size() <= 128
+        && d.get('updatedByName', '') is string && d.get('updatedByName', '').size() <= 200
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    // وثيقة ثانية forms في المجموعة نفسها: بنود النماذج التشغيلية المحذوفة {forms: {<مفتاح النموذج>: [معرّفات البنود]}}.
+    // مفاتيح النماذج الجدولية (dukan-refill / dish-returns / ops-damage) غير مقبولة (لا بنود فيها). نموذج جديد يحتاج إضافة مفتاحه هنا.
+    // القراءة لمن يستعمل صفحة النماذج (كل موظف؛ مشرف الزيارات بمفتاح forms؛ المشاهد عبر قاعدة المشاهد العامة)، والكتابة لمدير الفرع فقط، كل قائمة ≤ 200.
+    function stcList(m, k) { return m.get(k, []) is list && m.get(k, []).size() <= 200; }
+    function stcFormsShapeOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['forms', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && d.keys().hasAll(['forms'])
+        && d.forms is map
+        && d.forms.keys().hasOnly(['daily-ops', 'kitchen-daily', 'kitchen-weekly', 'oil-calibration', 'ac-weekly', 'barista-daily', 'restaurant-daily', 'bakery-daily', 'vip-majlis', 'restroom-daily', 'fridge-temp', 'receiving-inspection', 'staff-hygiene', 'opening-closing', 'safety-weekly', 'waste-expiry'])
+        && stcList(d.forms, 'daily-ops')
+        && stcList(d.forms, 'kitchen-daily')
+        && stcList(d.forms, 'kitchen-weekly')
+        && stcList(d.forms, 'oil-calibration')
+        && stcList(d.forms, 'ac-weekly')
+        && stcList(d.forms, 'barista-daily')
+        && stcList(d.forms, 'restaurant-daily')
+        && stcList(d.forms, 'bakery-daily')
+        && stcList(d.forms, 'vip-majlis')
+        && stcList(d.forms, 'restroom-daily')
+        && stcList(d.forms, 'fridge-temp')
+        && stcList(d.forms, 'receiving-inspection')
+        && stcList(d.forms, 'staff-hygiene')
+        && stcList(d.forms, 'opening-closing')
+        && stcList(d.forms, 'safety-weekly')
+        && stcList(d.forms, 'waste-expiry')
+        && d.get('updatedBy', '') is string && d.get('updatedBy', '').size() <= 128
+        && d.get('updatedByName', '') is string && d.get('updatedByName', '').size() <= 200
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    match /shift_task_config/{docId} {
+      // get يعتمد على معرّف الوثيقة؛ list (النسخة الكاملة) لا يجوز أن يعتمد عليه (المعرّف غير معلوم وقت الاستعلام) فيبقى كما كان
+      allow get: if isStaff() && (docId == 'forms' ? visitOk('operational_forms') : visitOk('opening_logs'));
+      allow list: if isStaff() && visitOk('opening_logs');
+      allow create, update: if isAdmin() && ((docId == 'main' && stcShapeOk()) || (docId == 'forms' && stcFormsShapeOk()));
+      allow delete: if false;
     }
 
-    // ===== المستخدمون =====
-    // الحقول الحساسة التي لا يعدّلها المستخدم لنفسه
-    function selfPrivChange() {
-      return request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(['role', 'isAdmin', 'allowEdit', 'allowDelete', 'perms']);
+    // ================= وثائق المنشأة الرسمية (compliance_docs): سجل تجاري، رخصة بلدية، دفاع مدني، زكاة وضريبة، إيجار، تأمين =================
+    // يقرأ: مدير الفرع + مسؤول الموارد (أو من علّم له المدير صفحة doc-expiry)، والمشاهد عبر قاعدة المشاهد العامة. مشرف الزيارات لا يقرأ ولو علّم له المفتاح.
+    // يكتب (إنشاء/تعديل/حذف): مدير الفرع فقط، مع فحص الشكل. لا تُفتح هنا قراءة hr_employees لأحد: وثائق الموظفين تأتي من hr_employees بقواعدها الحالية.
+    function complianceRead() {
+      return isAdmin() || (isStaff() && !isVisitSup() && (hasPerms() ? perm('doc-expiry') : isHR()));
+    }
+    function complianceShapeOk() {
+      return request.resource.data.keys().hasOnly(['title', 'type', 'number', 'issueDate', 'expiryDate', 'authority', 'notes', 'reminderDays',
+          'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['title', 'type', 'expiryDate', 'createdBy'])
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 120
+        && request.resource.data.type in ['cr', 'municipal', 'civil_defense', 'zakat_tax', 'lease', 'insurance', 'other']
+        && request.resource.data.expiryDate is string && request.resource.data.expiryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.get('issueDate', '') is string && request.resource.data.get('issueDate', '').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$')
+        && request.resource.data.get('number', '') is string && request.resource.data.get('number', '').size() <= 60
+        && request.resource.data.get('authority', '') is string && request.resource.data.get('authority', '').size() <= 100
+        && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 1500
+        && request.resource.data.get('reminderDays', 30) is number && request.resource.data.get('reminderDays', 30) >= 0 && request.resource.data.get('reminderDays', 30) <= 365
+        && request.resource.data.createdBy is string
+        && request.resource.data.get('createdByName', '') is string && request.resource.data.get('createdByName', '').size() <= 200
+        && request.resource.data.get('updatedByName', '') is string && request.resource.data.get('updatedByName', '').size() <= 200;
+    }
+    match /compliance_docs/{docId} {
+      allow read: if complianceRead();
+      allow create: if isAdmin() && complianceShapeOk();
+      allow update: if isAdmin() && complianceShapeOk() && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isAdmin();
     }
 
-    // جسر توافق قديم: وثيقة بلا role وفيها roles:['admin'] تُرقّى إلى branch_manager عند الدخول
-    function legacyAdminBridge() {
-      return resource.data.get('role', null) == null
-        && resource.data.get('roles', []) is list
-        && resource.data.get('roles', []).hasAny(['admin'])
-        && request.resource.data.role == 'branch_manager'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']);
+    // ================= تسوية تطبيقات التوصيل: delivery_apps / delivery_settlements / delivery_deposits =================
+    // يقرأ: مدير الفرع + المحاسب ومدير الحسابات (أو من علّم له المدير delivery-settle)، والمشاهد عبر قاعدة المشاهد العامة.
+    // يكتب: مدير الفرع فقط. التسوية المرحّلة محاسبياً (journalId) مقفلة: لا تعديل ولا حذف.
+    function dlvRead() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('delivery-settle') : (isAccountant() || isFinanceManager())));
+    }
+    function dlvPctOk(v) {
+      return v == null || (v is number && v >= 0 && v <= 100);
+    }
+    function dlvAppShapeOk() {
+      return request.resource.data.keys().hasOnly(['name', 'enabled', 'commissionDelivery', 'commissionPickup', 'bankCommission', 'vat',
+          'commissionBase', 'onlineShare', 'avgBasket', 'fees', 'startDate', 'cashierField', 'payoutLagDays', 'bankKeyword', 'notes',
+          'confirmed', 'importMap', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name', 'enabled', 'cashierField', 'confirmed'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.enabled is bool && request.resource.data.confirmed is bool
+        && dlvPctOk(request.resource.data.get('commissionDelivery', null)) && dlvPctOk(request.resource.data.get('commissionPickup', null))
+        && dlvPctOk(request.resource.data.get('bankCommission', null)) && dlvPctOk(request.resource.data.get('vat', null))
+        && dlvPctOk(request.resource.data.get('onlineShare', null))
+        && request.resource.data.get('commissionBase', 'net') in ['net', 'gross']
+        && request.resource.data.cashierField in ['hungerStation', 'jahez', 'chefz', 'keeta', 'otherApp', 'ninja']
+        && request.resource.data.get('fees', []) is list && request.resource.data.get('fees', []).size() <= 20
+        && request.resource.data.get('avgBasket', 0) is number && request.resource.data.get('avgBasket', 0) >= 0
+        && request.resource.data.get('payoutLagDays', 0) is number && request.resource.data.get('payoutLagDays', 0) >= 0 && request.resource.data.get('payoutLagDays', 0) <= 120
+        && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 1500
+        && request.resource.data.get('bankKeyword', '') is string && request.resource.data.get('bankKeyword', '').size() <= 80
+        && request.resource.data.get('startDate', '') is string && request.resource.data.get('startDate', '').size() <= 10
+        && request.resource.data.get('importMap', {}) is map;
+    }
+    match /delivery_apps/{appId} {
+      allow read: if dlvRead();
+      allow create, update: if isAdmin() && appId.matches('^[a-z0-9_]{1,30}$') && dlvAppShapeOk();
+      allow delete: if false;
+    }
+    function dlvSetShapeOk() {
+      return request.resource.data.keys().hasOnly(['appId', 'from', 'to', 'month', 'layout', 'fileName', 'hash', 'rowCount', 'totals', 'lines', 'items',
+          'daily', 'statusCounts', 'byCat', 'lineCount', 'createdBy', 'createdByName', 'createdAt',
+          'journalId', 'journalNo', 'postedAt', 'postedBy', 'postedTotal', 'postedVat', 'postDate'])
+        && request.resource.data.keys().hasAll(['appId', 'from', 'to', 'month', 'layout', 'hash', 'totals', 'createdBy'])
+        && request.resource.data.appId is string && request.resource.data.appId.matches('^[a-z0-9_]{1,30}$')
+        && request.resource.data.from is string && request.resource.data.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.to is string && request.resource.data.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.from <= request.resource.data.to
+        && request.resource.data.month is string && request.resource.data.month.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.layout in ['ledger', 'payments', 'orders']
+        && request.resource.data.hash is string && request.resource.data.hash.size() >= 1 && request.resource.data.hash.size() <= 64
+        && request.resource.data.totals is map
+        && request.resource.data.get('fileName', '') is string && request.resource.data.get('fileName', '').size() <= 120
+        && request.resource.data.get('lines', []) is list && request.resource.data.get('lines', []).size() <= 500
+        && request.resource.data.get('items', []) is list && request.resource.data.get('items', []).size() <= 300
+        && request.resource.data.get('daily', []) is list && request.resource.data.get('daily', []).size() <= 400
+        && request.resource.data.createdBy is string;
+    }
+    match /delivery_settlements/{docId} {
+      allow read: if dlvRead();
+      allow create: if isAdmin() && dlvSetShapeOk() && !('journalId' in request.resource.data);
+      // الوحيد المسموح بعد الإنشاء: ربط القيد المحاسبي مرة واحدة (ثم تُقفل نهائياً)
+      allow update: if isAdmin() && resource.data.get('journalId', '') == ''
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['journalId', 'journalNo', 'postedAt', 'postedBy', 'postedTotal', 'postedVat', 'postDate'])
+        && request.resource.data.get('journalId', '') is string && request.resource.data.get('journalId', '') != '';
+      allow delete: if isAdmin() && resource.data.get('journalId', '') == '';
+    }
+    function dlvDepShapeOk() {
+      return request.resource.data.keys().hasOnly(['appId', 'date', 'amount', 'ref', 'note', 'source', 'forMonth', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.keys().hasAll(['appId', 'date', 'amount', 'source', 'createdBy'])
+        && request.resource.data.appId is string && request.resource.data.appId.matches('^[a-z0-9_]{1,30}$')
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000000
+        && request.resource.data.source in ['manual', 'bank-csv']
+        && request.resource.data.get('ref', '') is string && request.resource.data.get('ref', '').size() <= 60
+        && request.resource.data.get('forMonth', '2000-01').matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 200
+        && request.resource.data.createdBy is string;
+    }
+    match /delivery_deposits/{docId} {
+      allow read: if dlvRead();
+      allow create, update: if isAdmin() && dlvDepShapeOk();
+      allow delete: if isAdmin();
     }
 
+    // ================= المستخدمون (لمدير الفرع فقط) =================
+    // crossBrand (قائمة التبديل بين البراندات): لا يكتبها/يغيّرها إلا مدير فرع يملكها هو نفسه. أول حساب مالك يحصل عليها من
+    // Firebase Console مرة واحدة (انظر docs/DEPLOY.md)؛ مدير فرع عادي لا يستطيع تعليمها لنفسه ولا لغيره.
+    function callerCross() { return userDoc().get('crossBrand', false) == true; }
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create: if isManager() || (isSignedIn() && request.auth.uid == userId);
-      allow update: if isManager()
-        || (isSignedIn() && request.auth.uid == userId && (!selfPrivChange() || legacyAdminBridge()));
-      allow delete: if isManager();
+      allow read: if isStaff() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAdmin() && (request.resource.data.get('crossBrand', false) == false || callerCross());
+      // المستخدم لا يستطيع تعديل دوره ولا صلاحياته ولا صلاحيات التعديل/الحذف ولا وصوله للبراندات لنفسه
+      allow update: if (isAdmin() && (request.resource.data.get('crossBrand', false) == resource.data.get('crossBrand', false)
+                                      || callerCross())) ||
+                       (isStaff() && request.auth.uid == userId &&
+                        request.resource.data.get('role', null) == resource.data.get('role', null) &&
+                        request.resource.data.get('isAdmin', false) == resource.data.get('isAdmin', false) &&
+                        request.resource.data.get('allowEdit', false) == resource.data.get('allowEdit', false) &&
+                        request.resource.data.get('allowDelete', false) == resource.data.get('allowDelete', false) &&
+                        request.resource.data.get('crossBrand', false) == resource.data.get('crossBrand', false) &&
+                        request.resource.data.get('perms', null) == resource.data.get('perms', null));
+      allow delete: if isAdmin();
     }
 
-    // ===== العمليات اليومية =====
-    match /cashier_reports/{id} {
-      allow read: if isSignedIn();
-      allow create: if isManager() || (hasPerms() ? perm('cashier') : hasRole(['branch_manager', 'cashier']));
-      allow update: if isManager() || (hasPerms() ? perm('edit:ops') : false);
-      allow delete: if isManager() || (hasPerms() ? perm('delete:ops') : false);
+    // قائمة البراندات للتبديل بينها: تقرؤها وتكتبها فقط الحسابات المعلَّمة crossBrand (مدير فرع عادي لا يراها)
+    // (حساب المشاهدة يقرأ عبر قاعدة المشاهد العامة في آخر الملف)
+    match /app_config/{docId} {
+      allow read: if isStaff() && callerCross();
+      allow write: if isAdmin() && callerCross();
     }
 
-    match /cashier_names/{id} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isManager();
+    // ================= المشتريات =================
+    function canReadPurchases() {
+      return isStaff() && (
+        userRole() == 'branch_manager' ||
+        userRole() == 'accountant' ||
+        userRole() == 'finance_manager' ||
+        userRole() == 'purchases_rep' ||
+        userRole() == 'store_manager'
+      );
+    }
+    // الكاشير يقرأ الموردين والفواتير فقط (يحتاجها كشف العهدة)
+    function canReadPurchasesBasic() {
+      return canReadPurchases() || isCashier();
+    }
+    function canWritePurchases() {
+      return isStaff() && (
+        userRole() == 'branch_manager' ||
+        userRole() == 'purchases_rep' ||
+        userRole() == 'store_manager'
+      );
+    }
+    function canCreatePurchases() {
+      return canWritePurchases() || isAccountant() || isFinanceManager();
+    }
+    // نسخ تراعي الصلاحيات الفردية
+    function pReadBasic() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['purchase-system', 'purchase', 'custody', 'custodyreport', 'accounting', 'fdash', 'inventory',
+                   'forecast', 'costcards', 'production', 'edit:costs'])
+        : canReadPurchasesBasic()));
+    }
+    function pRead() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['purchase-system', 'accounting', 'fdash', 'custodyreport'])
+        : canReadPurchases()));
+    }
+    function pCreate() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('purchase-system') : canCreatePurchases()));
+    }
+    function pWrite() {   // تعديل بيانات المشتريات المسجّلة (ليس للمحاسب قديماً)
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('edit:purchases') : canWritePurchases()));
+    }
+    function canDeletePurchases() {
+      return finDelete();
+    }
+    function isPurchasePriceUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'price', 'pack', 'lastPrice', 'lastPurchaseDate', 'lastInvoiceNo',
+        'lastSupplierId', 'lastSupplierName', 'priceSource', 'priceHistory',
+        'updatedAt', 'updatedBy'
+      ]);
+    }
+    function isAccountantInvoiceSyncStep() {
+      return isAccountant() &&
+             resource.data.createdBy == request.auth.uid &&
+             !('costSync' in resource.data) &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines', 'costSync']);
+    }
+    function isAccountantFirstReview() {
+      return isAccountant() &&
+             !('accounting' in resource.data) &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'accounting', 'surplus', 'shortage', 'managerNotes'
+             ]);
     }
 
-    match /custody_ledger/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['reports', 'custodyreport', 'accounting']) : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:finance') : false);
-      allow delete: if isManager() || (hasPerms() ? perm('delete:finance') : false);
+    match /purchases_suppliers/{docId} {
+      allow read: if pReadBasic();
+      allow create: if pCreate();
+      allow update: if pWrite() || finEdit();
+      allow delete: if canDeletePurchases();
     }
-
-    match /custody_users/{id} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isManager();
+    match /purchases_invoices/{docId} {
+      allow read: if pReadBasic();
+      allow create: if pCreate();
+      allow update: if finEdit() ||
+                       (pWrite() && resource.data.createdBy == request.auth.uid) ||
+                       isAccountantInvoiceSyncStep();
+      allow delete: if canDeletePurchases();
     }
-
-    match /revenue_receipts/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['reports', 'accounting', 'findash']) : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:finance') : false);
-      allow delete: if isManager() || (hasPerms() ? perm('delete:finance') : false);
+    match /purchases_payments/{docId} {
+      allow read: if pRead();
+      allow create: if pCreate();
+      allow update: if finEdit() ||
+                       (pWrite() && resource.data.createdBy == request.auth.uid);
+      allow delete: if canDeletePurchases();
     }
-
-    match /daily_reports/{id} {
-      allow read: if isSignedIn();
-      allow create, update: if isManager() || (hasPerms() ? perm('opening') : hasRole(['branch_manager', 'cashier', 'visit_supervisor']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:ops') : false);
-    }
-
-    match /audit_logs/{id} {
-      allow read: if isManager();
-      allow create, update: if isSignedIn();
-      allow delete: if false;
-    }
-
-    // ===== الموارد البشرية =====
-    match /hr_employees/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['hr-employees', 'hr-payroll', 'hr-eval', 'hr-advances', 'hr-violations', 'hr-schedule-dining', 'hr-schedule-kitchen', 'accounting']) : hasRole(['branch_manager', 'hr_manager', 'accountant', 'visit_supervisor', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:hr') : false);
-    }
-
-    match /hr_payroll/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['hr-payroll', 'accounting']) : hasRole(['branch_manager', 'hr_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:payroll') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if false;
-    }
-
-    match /hr_advances/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['hr-advances', 'hr-payroll', 'accounting']) : hasRole(['branch_manager', 'hr_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:hr') : false);
-    }
-
-    match /hr_violations/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['hr-violations', 'hr-employees', 'accounting']) : hasRole(['branch_manager', 'hr_manager', 'accountant', 'visit_supervisor', 'owner']));
-      allow create: if isManager() || (hasPerms() ? permAny(['edit:hr', 'add:violation']) : hasRole(['branch_manager', 'hr_manager', 'visit_supervisor']));
-      allow update: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:hr') : false);
-    }
-
-    match /hr_evaluations/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['hr-eval', 'hr-payroll', 'accounting']) : hasRole(['branch_manager', 'hr_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:hr') : false);
-    }
-
-    match /hr_eval_settings/{id} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-    }
-
-    match /hr_schedules/{id} {
-      allow read: if isSignedIn();
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:hr') : false);
-    }
-
-    match /hr_schedule_assignments/{id} {
-      allow read: if isSignedIn();
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:hr') : hasRole(['branch_manager', 'hr_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:hr') : false);
-    }
-
-    // ===== المشتريات =====
-    match /purchases_invoices/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['purchase-system', 'inventory', 'purchase', 'accounting']) : hasRole(['branch_manager', 'accountant', 'purchases_rep', 'store_manager', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:purchases') : hasRole(['branch_manager', 'purchases_rep']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:purchases') : false);
-    }
-
-    match /purchases_suppliers/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['purchase-system', 'inventory', 'purchase', 'accounting']) : hasRole(['branch_manager', 'accountant', 'purchases_rep', 'store_manager', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:purchases') : hasRole(['branch_manager', 'purchases_rep']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:purchases') : false);
-    }
-
-    match /purchases_payments/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['purchase-system', 'accounting']) : hasRole(['branch_manager', 'accountant', 'purchases_rep', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:purchases') : hasRole(['branch_manager', 'purchases_rep']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:purchases') : false);
-    }
-
-    match /purchases_audit_log/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['reports', 'accounting']) : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create: if isManager() || (hasPerms() ? permAny(['edit:purchases', 'edit:accounting']) : hasRole(['branch_manager', 'purchases_rep', 'accountant']));
+    match /purchases_audit_log/{docId} {
+      allow read: if isAdmin() || (isStaff() && (hasPerms() ? perm('accounting') : (isAccountant() || isFinanceManager())));
+      allow create: if pRead() &&
+                       request.resource.data.userId == request.auth.uid;
       allow update, delete: if false;
     }
 
-    // طلبات الشراء والإنتاج
-    match /purchase_requests/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['purchase', 'production', 'edit:purchases', 'edit:accounting']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant']));
-      allow create: if isManager() || (hasPerms() ? perm('edit:requests') : hasRole(['branch_manager', 'store_manager']));
-      allow update: if isManager() || (hasPerms() ? permAny(['edit:requests', 'approve:requests']) : hasRole(['branch_manager', 'store_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:purchases') : false);
+    // ================= المصروفات (expenses) =================
+    // قديماً: مدير الفرع + مدير الحسابات + المحاسب + مندوب المشتريات. وبالصلاحيات الفردية: صفحة expenses
+    function expAccess() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('expenses')
+        : (isAccountant() || isFinanceManager() || isPurchasesRep())));
+    }
+    match /expenses/{docId} {
+      allow read: if expAccess() || accView();
+      allow create: if expAccess() && request.resource.data.createdBy == request.auth.uid;
+      allow update: if finEdit() ||
+                       (expAccess() && resource.data.createdBy == request.auth.uid &&
+                        request.resource.data.createdBy == resource.data.createdBy);
+      allow delete: if finDelete();
     }
 
-    // ===== المخزون =====
-    match /inv_movements/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['inventory', 'purchase-system', 'accounting']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:inventory') : hasRole(['branch_manager', 'store_manager', 'purchases_rep']));
-      allow delete: if isManager() || (hasPerms() ? perm('approve:inventory') : hasRole(['branch_manager', 'store_manager']));
+    // أنواع المصروفات المضافة (اسم + الحساب المحاسبي)
+    match /expense_types/{docId} {
+      allow read: if expAccess() || accView();
+      allow create: if expAccess();
+      allow update, delete: if isAdmin();
     }
 
-    match /inv_counts/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['inventory', 'purchase-system', 'accounting']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('approve:inventory') : hasRole(['branch_manager', 'store_manager']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:inventory') : false);
+    // ================= الصيانة وطلبات الصيانة =================
+    // قديماً: مدير الفرع + الكاشير + مشرف الزيارة + مسؤول المخازن + مدير الحسابات يرفعون ويقرؤون؛ والاعتماد والإغلاق لمدير الفرع ومدير الحسابات
+    function maintAccess() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('maintenance')
+        : (isCashier() || isVisitSup() || isFinanceManager() || userRole() == 'store_manager')));
     }
-
-    // مسودات الجرد الشهري
-    match /inv_count_drafts/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['inventory', 'purchase-system', 'accounting']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? permAny(['edit:inventory', 'draft:count']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant']));
-      allow delete: if isManager() || (hasPerms() ? perm('approve:inventory') : hasRole(['branch_manager', 'store_manager']));
+    function maintApprove() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('approve:maintenance') : isFinanceManager()));
     }
-
-    // ===== التكاليف والتسعير =====
-    // المواد الخام = دليل أصناف المخزون — إضافة الأصناف مسموحة لمدير الفرع ومسؤول المخازن ومندوب المشتريات
-    match /cost_ingredients/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['inventory', 'costcards', 'menu', 'purchase-system', 'accounting', 'forecast']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? permAny(['edit:inventory', 'edit:costs']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:inventory') : false);
+    match /maintenance_requests/{docId} {
+      allow read: if maintAccess();
+      allow create: if maintAccess() && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.status == 'pending';
+      allow update: if maintApprove() ||
+                       (maintAccess() && resource.data.createdBy == request.auth.uid
+                        && resource.data.status == 'pending' && request.resource.data.status == 'pending'
+                        && request.resource.data.createdBy == resource.data.createdBy);
+      allow delete: if isAdmin() || finDelete();
     }
-
-    match /cost_recipes/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['inventory', 'costcards', 'menu', 'purchase-system', 'accounting', 'forecast', 'findash']) : hasRole(['branch_manager', 'store_manager', 'purchases_rep', 'accountant', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:costs') : false);
-    }
-
-    match /cost_settings/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['costcards', 'menu', 'breakeven']) : hasRole(['branch_manager', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:costs') : false);
-    }
-
-    // حاسبة نقطة التعادل — القراءة للمحاسب أيضاً من أجل اللوحة المالية
-    match /breakeven_calc/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['breakeven', 'findash']) : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:costs') : false);
-    }
-
-    // ===== الزيارات والنماذج =====
-    match /visit_reports/{id} {
-      allow read: if isSignedIn();
-      allow create, update: if isManager() || (hasPerms() ? perm('visit') : hasRole(['branch_manager', 'visit_supervisor']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:ops') : false);
-    }
-
-    match /operational_forms/{id} {
-      allow read: if isSignedIn();
-      allow create, update: if isManager() || (hasPerms() ? permAny(['forms', 'opening']) : hasRole(['branch_manager', 'visit_supervisor', 'cashier']));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:ops') : false);
-    }
-
-    match /items/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-
-    match /recipes/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-
-    // ===== التقارير المالية الشهرية =====
-    match /monthly_reports/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('monthlyreports') : hasRole(['branch_manager', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:reports') : false);
-    }
-
-    match /monthly_report_chunks/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('monthlyreports') : hasRole(['branch_manager', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:reports') : false);
-    }
-
-    // ===== التنبؤ الذكي بالطلبيات =====
-    // مبيعات الأصناف اليومية من رواء — القراءة للمحاسب أيضاً من أجل اللوحة المالية
-    match /fc_daily/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['forecast', 'findash', 'accounting']) : hasRole(['branch_manager', 'store_manager', 'accountant', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('edit:forecast') : hasRole(['branch_manager', 'store_manager']));
-    }
-
-    // أسماء الأصناف وربطها بالوصفات — القراءة للمحاسب أيضاً من أجل اللوحة المالية
-    match /fc_meta/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['forecast', 'findash']) : hasRole(['branch_manager', 'store_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:forecast') : hasRole(['branch_manager', 'store_manager']));
-      allow delete: if isManager();
-    }
-
-    match /fc_snapshots/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('forecast') : hasRole(['branch_manager', 'store_manager', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? perm('edit:forecast') : hasRole(['branch_manager', 'store_manager']));
-      allow delete: if isManager();
-    }
-
-    // ===== المحاسبة المالية =====
-    // دليل الحسابات: يضيفه ويعدّله المحاسب ومدير الفرع، والحذف لمدير الفرع (أو admin:accounting)
-    match /acc_accounts/{code} {
-      allow read: if isManager() || (hasPerms() ? perm('accounting') : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? permAny(['edit:accounting', 'admin:accounting']) : hasRole(['branch_manager', 'accountant']));
-      allow delete: if isManager() || (hasPerms() ? perm('admin:accounting') : false);
-    }
-
-    // القيود: edit:accounting ينشئ ويعدّل المسودات فقط، والاعتماد وإلغاؤه والحذف لـ admin:accounting ومدير الفرع
-    match /acc_entries/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('accounting') : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create: if isManager()
-        || (hasPerms()
-            ? (perm('admin:accounting') || (perm('edit:accounting') && request.resource.data.status == 'draft'))
-            : (hasRole(['accountant']) && request.resource.data.status == 'draft'));
-      allow update: if isManager()
-        || (hasPerms()
-            ? (perm('admin:accounting') || (perm('edit:accounting') && resource.data.status == 'draft' && request.resource.data.status == 'draft'))
-            : (hasRole(['accountant']) && resource.data.status == 'draft' && request.resource.data.status == 'draft'));
-      allow delete: if isManager() || (hasPerms() ? perm('admin:accounting') : false);
-    }
-
-    // دفتر اليومية الجديد: الإضافة للمحاسب ومدير الفرع (يدوي + ترحيل آلي)،
-    // والتعديل والعكس لمدير الفرع أو admin:accounting، ولا حذف للقيود
-    match /acc_journal/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('accounting') : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create: if isManager() || (hasPerms() ? permAny(['edit:accounting', 'admin:accounting']) : hasRole(['accountant']));
-      allow update: if isManager() || (hasPerms() ? perm('admin:accounting') : false);
+    // عدّاد ترقيم الطلبات: يزيد فقط (لا إعادة ضبط ولا حذف) فلا تتكرر أرقام MR-…
+    match /maintenance_counter/{docId} {
+      allow read: if maintAccess();
+      allow create: if maintAccess() && request.resource.data.keys().hasOnly(['next'])
+                    && request.resource.data.next is int && request.resource.data.next >= 1 && request.resource.data.next <= 100000000;
+      allow update: if maintAccess() && request.resource.data.keys().hasOnly(['next'])
+                    && request.resource.data.next is int && resource.data.get('next', 1) is int
+                    && request.resource.data.next > resource.data.get('next', 1)
+                    && request.resource.data.next <= resource.data.get('next', 1) + 1000;
       allow delete: if false;
     }
 
-    // عدّاد أرقام القيود المتسلسلة
-    match /acc_counters/{id} {
-      allow read, write: if isManager() || (hasPerms() ? permAny(['edit:accounting', 'admin:accounting']) : hasRole(['accountant']));
+    // صور الفواتير والإيصالات (مضغوطة نصيًا). تُقرأ بمن يقرأ المشتريات أو المصروفات أو المحاسبة، وتُضاف بمن يضيف أيًّا منها
+    match /invoice_images/{docId} {
+      // الصيانة (ومنها مشرف الزيارات) ترى صور طلبات الصيانة فقط؛ بقية الصور لمن يقرأ المشتريات/المصروفات/المحاسبة.
+      // الاستعلام من المشرف يجب أن يحمل where('ownerColl','==','maintenance_requests') ليُقبل (التطبيق يعيد المحاولة به)
+      // (شرط الصيانة أولاً: رخيص ويحسم الحالة، وبذلك لا نتجاوز حدّ 1000 تعبير في تقييم القاعدة)
+      allow read: if (resource.data.get('ownerColl', '') == 'maintenance_requests' && maintAccess())
+                  || pReadBasic() || expAccess() || accView();
+      allow create: if (pCreate() || expAccess() || maintAccess() || accEdit())
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.data is string
+                    && request.resource.data.data.size() < 900000;
+      allow update: if false;
+      allow delete: if isAdmin() || finDelete() || canDeletePurchases()
+                    || (resource.data.createdBy == request.auth.uid && (pCreate() || expAccess()));
     }
 
-    // إقرارات ضريبة القيمة المضافة: مشتريات الفترة اليدوية وحالة الاعتماد
-    match /vat_returns/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('accounting') : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create, update: if isManager() || (hasPerms() ? permAny(['edit:accounting', 'admin:accounting']) : hasRole(['accountant']));
-      allow delete: if isManager();
+    // ================= سجل العمليات والحذف (audit_logs) =================
+    // كل موظف يسجّل عملياته، والقراءة والاسترجاع لمدير الفرع فقط، ولا حذف للسجل أبداً
+    // التحقق من سجل صالح: بنية معروفة، والهوية من وثيقة المستخدم الحقيقية (لا تزوير)، وبلا مجموعات حساسة لغير المدير
+    // (زر «استرجاع» عند المدير يكتب snapshot كما هو في المجموعة المذكورة، فلا يجوز لموظف اختيار users مثلاً)
+    function auditEntryOk() {
+      return request.resource.data.keys().hasOnly(['action', 'collection', 'docId', 'summary', 'userName', 'userId', 'userRole',
+                                                   'dateStr', 'restored', 'ts', 'snapshot', 'changes'])
+        && request.resource.data.keys().hasAll(['action', 'collection', 'docId', 'userId', 'userName', 'userRole'])
+        && request.resource.data.action in ['create', 'edit', 'delete', 'delete_bulk', 'restore']
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userRole == userRole()
+        && request.resource.data.userName == userDoc().get('name', '')
+        && request.resource.data.get('restored', false) == false
+        && request.resource.data.get('ts', request.time) == request.time
+        && request.resource.data.collection is string && request.resource.data.collection.matches('[a-z_0-9]{0,60}')
+        && request.resource.data.docId is string && request.resource.data.docId.matches('[A-Za-z0-9_.:-]{0,120}')
+        && (isAdmin() || !(request.resource.data.collection in ['users', 'app_config', 'audit_logs', 'acc_accounts', 'acc_settings',
+                                                                  'acc_counters', 'inv_moves', 'inv_counts', 'inv_counters', 'plan90', 'cost_settings']));
+    }
+    match /audit_logs/{docId} {
+      allow read: if isAdmin();
+      allow create: if isStaff() && auditEntryOk();
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['restored', 'restoredBy', 'restoredAtStr']);
+      allow delete: if false;
     }
 
-    // إعدادات المحاسبة (نسبة الضريبة وتاريخ إقفال الفترات)
-    match /acc_settings/{id} {
-      allow read: if isManager() || (hasPerms() ? perm('accounting') : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create, update, delete: if isManager() || (hasPerms() ? perm('admin:accounting') : false);
+    // ================= التنبؤ بالأصناف (مبيعات اليوم من ملف المبيعات) =================
+    function fcReadOk() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['forecast', 'fdash', 'findash', 'edit:forecast', 'accounting'])
+        : (isFinanceManager() || isAccountant() || userRole() == 'store_manager')));
+    }
+    function fcWriteOk() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('edit:forecast') : userRole() == 'store_manager'));
+    }
+    match /fc_daily/{id} {
+      allow read: if fcReadOk();
+      allow create, update: if fcWriteOk();
+      allow delete: if isAdmin();
+    }
+    match /fc_meta/{id} {
+      allow read: if fcReadOk();
+      allow create, update: if fcWriteOk();
+      allow delete: if isAdmin();
+    }
+    match /fc_snapshots/{id} {
+      allow read: if fcReadOk();
+      allow create, update: if fcWriteOk();
+      allow delete: if isAdmin();
     }
 
-    // المصروفات: التسجيل لمن يملك الصفحة، وتعديل مصروف الغير لـ edit:finance، والحذف لـ delete:finance
-    match /expenses/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['expenses', 'accounting']) : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create: if isManager() || (hasPerms() ? perm('expenses') : hasRole(['accountant']));
-      allow update: if isManager()
-        || (hasPerms()
-            ? (perm('edit:finance') || (perm('expenses') && resource.data.createdBy == request.auth.uid))
-            : (hasRole(['accountant']) && resource.data.createdBy == request.auth.uid));
-      allow delete: if isManager() || (hasPerms() ? perm('delete:finance') : false);
+    // ================= التكاليف =================
+    // من يقرأ المواد الخام / الوصفات (تُستعمل أيضاً لحماية قيم إشعارات المطبخ notice_fin: لا تسرّب أسعار ولا مكوّنات لمن لا يقرأ التكاليف)
+    function costIngRead() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['purchase-system', 'purchase', 'inventory', 'costcards', 'menu', 'breakeven', 'production', 'forecast', 'fdash', 'findash', 'edit:costs', 'accounting'])
+        : canReadPurchases()));
+    }
+    function costRecRead() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['costcards', 'menu', 'breakeven', 'production', 'inventory', 'forecast', 'fdash', 'findash', 'edit:costs'])
+        : (isFinanceManager() || isAccountant() || userRole() == 'store_manager')));
+    }
+    match /cost_ingredients/{docId} {
+      allow read: if costIngRead();
+      allow create: if isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['purchase-system', 'edit:costs', 'edit:inventory']) : canCreatePurchases()));
+      // edit:inventory = محرر الأصناف داخل المخزون (الاسم والوحدة والعبوة والسعر والهالك)
+      allow update: if isAdmin() || (isStaff() && (hasPerms()
+        ? (permAny(['edit:costs', 'edit:inventory']) || (perm('purchase-system') && isPurchasePriceUpdate()))
+        : (capEditInv() || (canCreatePurchases() && isPurchasePriceUpdate()))));
+      allow delete: if isAdmin();
+    }
+    match /cost_recipes/{docId} {
+      allow read: if costRecRead();
+      allow write: if isAdmin() || (isStaff() && hasPerms() && perm('edit:costs'));
+    }
+    // خطة الـ90 يوماً (الخطة القديمة): القراءة كما في خطط العمل تماماً (wpCanRead: مدير الفرع، أو مفتاح plan90/edit:plan90، أو مدير الحسابات قديماً بلا perms)
+    // والمشاهد عبر قاعدة المشاهد العامة؛ لم تعد مفتوحة لكل الموظفين. التعليم على البنود لمدير الفرع أو من مُنح edit:plan90
+    match /plan90/{docId} {
+      allow read: if wpCanRead();
+      allow write: if isAdmin() || (isStaff() && hasPerms() && perm('edit:plan90'));
+    }
+    // ================= خطط العمل (work_plans): وثيقة لكل خطة، للبراندات الثلاثة =================
+    // نفس مفتاحَي صلاحية خطة الـ90 يوماً: القراءة plan90 (أو edit:plan90) أو مدير الفرع أو مدير الحسابات (قديماً بلا perms)،
+    // والكتابة لمدير الفرع أو من مُنح edit:plan90؛ المشاهد يقرأ عبر قاعدة المشاهد العامة. الحذف لمدير الفرع فقط (الأرشفة تعديل).
+    // شكل الوثيقة مفحوص (البنود قائمة ≤ 200 بنداً؛ محتوى كل بند يُنقّى عند العرض)، والمنشئ ووقت الإنشاء لا يتغيران.
+    function wpCanRead() {
+      return isAdmin() || (isStaff() && (hasPerms() ? permAny(['plan90', 'edit:plan90']) : isFinanceManager()));
+    }
+    function wpCanWrite() { return isAdmin() || (isStaff() && hasPerms() && perm('edit:plan90')); }
+    function wpShapeOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['title', 'periodType', 'start', 'end', 'status', 'tasks', 'template', 'sourceId', 'createdBy', 'createdByName',
+                               'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && d.keys().hasAll(['title', 'periodType', 'start', 'end', 'status', 'tasks', 'createdBy', 'createdAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.periodType in ['month', 'quarter', 'custom']
+        && d.start is string && d.start.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.end is string && d.end.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.start <= d.end
+        && d.status in ['active', 'archived']
+        && d.tasks is list && d.tasks.size() <= 200
+        && d.get('template', 'blank') in ['blank', 'monthly', 'quarterly']
+        && d.get('sourceId', '') is string && d.get('sourceId', '').size() <= 60
+        && d.get('createdByName', '') is string && d.get('updatedBy', '') is string && d.get('updatedByName', '') is string
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    match /work_plans/{docId} {
+      allow read: if wpCanRead();
+      allow create: if wpCanWrite() && wpShapeOk()
+        && request.resource.data.createdAt == request.time && request.resource.data.createdBy == request.auth.uid;
+      allow update: if wpCanWrite() && wpShapeOk()
+        && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isAdmin();
+    }
+    match /cost_settings/{docId} {
+      // وثيقة breakeven_detailed فيها سطور رواتب: لا تُقرأ إلا لمن له صلاحية الحاسبة أو يرى الرواتب (انظر أدناه)
+      allow read: if isAdmin();   // مدير الفرع يقرأ كل شيء (ويسمح بقراءة المجموعة كاملة)
+      allow read: if docId != 'breakeven_detailed'
+        && (isStaff() && hasPerms() && permAny(['breakeven', 'edit:costs', 'menu']));
+      allow read: if docId == 'breakeven_detailed'
+        && (isStaff() && hasPerms() && permAny(['breakeven', 'edit:costs']));
+      allow write: if isAdmin() || (isStaff() && hasPerms() && permAny(['breakeven', 'edit:costs']));
+      // اللوحة المالية: مدير الحسابات (يقرأ الرواتب أصلاً) أو من لديه fdash مع صلاحية مسير الرواتب
+      allow read: if docId == 'breakeven_detailed' && isStaff()
+        && (hasPerms() ? (permAny(['fdash', 'findash']) && perm('hr-payroll')) : isFinanceManager());
+    }
+    // حاسبة نقطة التعادل القديمة (breakeven_calc/main): قراءة فقط — تُنقل إلى cost_settings/breakeven_detailed بسكربت الترحيل
+    match /breakeven_calc/{docId} {
+      allow read: if isAdmin() || (isStaff() && hasPerms() && permAny(['breakeven', 'edit:costs', 'fdash']));
+      allow write: if false;
     }
 
-    // أنواع المصروفات المضافة (مع الحساب المحاسبي لكل نوع)
-    match /expense_types/{id} {
-      allow read: if isManager() || (hasPerms() ? permAny(['expenses', 'accounting']) : hasRole(['branch_manager', 'accountant', 'owner']));
-      allow create: if isManager() || (hasPerms() ? perm('expenses') : hasRole(['accountant']));
-      allow update, delete: if isManager();
+    // ================= المحاسبة العامة =================
+    function canAccounting() {
+      return isStaff() && (userRole() == 'branch_manager' || userRole() == 'accountant' || userRole() == 'finance_manager');
+    }
+    function accView()  { return isAdmin() || (isStaff() && (hasPerms() ? perm('accounting') : canAccounting())); }
+    function accEdit()  { return isAdmin() || (isStaff() && (hasPerms() ? perm('edit:accounting') : canAccounting())); }
+    function accAdmin() { return isAdmin() || (isStaff() && (hasPerms() ? perm('admin:accounting') : isFinanceManager())); }
+    function accLockDate() {
+      return exists(/databases/$(database)/documents/acc_settings/main)
+        ? get(/databases/$(database)/documents/acc_settings/main).data.get('lockDate', '')
+        : '';
+    }
+    match /acc_accounts/{code} {
+      allow read: if accView();
+      allow create: if accEdit();
+      allow update: if finEdit();
+      allow delete: if false;
+    }
+    match /acc_journal/{entryId} {
+      allow read: if accView();
+      allow create: if accEdit()
+        && request.resource.data.date is string
+        && request.resource.data.date > accLockDate()
+        && request.resource.data.lines is list
+        && request.resource.data.lines.size() >= 2;
+      // عكس القيد، أو تعديل قيد غير معكوس وغير مقفل (الرقم والمصدر ثابتان)، أو تحديث عدّاد المرفقات
+      allow update: if (finEdit() && (
+          request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['reversed', 'reversedByNo', 'reversedBy', 'reversedAt'])
+          || (resource.data.get('reversed', false) == false
+              && !('reversalOf' in resource.data)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['date', 'desc', 'ref', 'lines', 'total', 'editedBy', 'editedByName', 'editedAt', 'editCount', 'imageCount'])
+              && resource.data.date > accLockDate()
+              && request.resource.data.date is string
+              && request.resource.data.date > accLockDate()
+              && request.resource.data.lines is list
+              && request.resource.data.lines.size() >= 2)))
+        || (accEdit() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['imageCount']));
+      allow delete: if false;
+    }
+    match /acc_counters/{docId} {
+      allow read: if accView();
+      allow create, update: if accEdit();
+      allow delete: if false;
+    }
+    match /acc_settings/{docId} {
+      allow read: if accView();
+      allow create, update: if accAdmin();
+      allow delete: if false;
+    }
+    // إقرار ضريبة القيمة المضافة المحفوظ (المعرّف = من_إلى): المسودة لمن يضيف قيوداً، والاعتماد/الإلغاء/تعديل المعتمد لمسؤول المحاسبة، والحذف لمدير الفرع
+    match /vat_returns/{key} {
+      allow read: if accView();
+      allow create: if (accEdit() && request.resource.data.get('status', 'draft') == 'draft') || accAdmin();
+      allow update: if (accEdit() && resource.data.get('status', 'draft') != 'filed'
+                        && request.resource.data.get('status', 'draft') == 'draft') || accAdmin();
+      allow delete: if isAdmin();
+    }
+    // قيود النظام القديم (acc_entries): قراءة فقط لنقلها مرة واحدة إلى acc_journal
+    match /acc_entries/{docId} {
+      allow read: if accView();
+      allow write: if false;
+    }
+    // قائمة الدخل: الإدارة المالية فقط
+    match /finance_pl/{docId} {
+      allow read: if accView();
+      allow create: if accEdit();
+      allow update: if finEdit();
+      allow delete: if finDelete();
     }
 
-    // الرفض الافتراضي: أي مجموعة غير مذكورة أعلاه ممنوعة قراءةً وكتابةً
+    // ================= المخزون =================
+    function canInventory() {
+      return isStaff() && (userRole() == 'branch_manager' || userRole() == 'store_manager' ||
+                           userRole() == 'finance_manager' || userRole() == 'accountant');
+    }
+    function invOp()      { return isAdmin() || (isStaff() && (hasPerms() ? perm('inventory') : canInventory())); }
+    function invReqRead() { return isAdmin() || (isStaff() && (hasPerms() ? permAny(['inventory', 'purchase', 'purchase-system']) : (canInventory() || isPurchasesRep()))); }
+    function invReqOp()   { return isAdmin() || (isStaff() && (hasPerms() ? permAny(['inventory', 'purchase']) : canInventory())); }
+    function invProdOp()  { return isAdmin() || (isStaff() && (hasPerms() ? permAny(['inventory', 'production']) : canInventory())); }
+    function invApprover() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('approve:inventory') : isFinanceManager()));
+    }
+    function statusOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['status', 'statusBy', 'statusAt', 'statusNote']);
+    }
+    // --- صلاحيات المخزون الدقيقة (تعكس ROLE_CAPS في التطبيق) ---
+    // edit:inventory: أصناف + وارد/استلام فواتير (مندوب المشتريات يحتاجها للاستلام التلقائي)
+    function capEditInv() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('edit:inventory')
+        : userRole() in ['store_manager', 'purchases_rep']));
+    }
+    // draft:count: حفظ مسودات الجرد دون اعتماد
+    function capDraftCount() {
+      return isAdmin() || (isStaff() && (hasPerms() ? permAny(['draft:count', 'edit:inventory', 'approve:count'])
+        : userRole() in ['store_manager', 'finance_manager', 'purchases_rep', 'accountant']));
+    }
+    // approve:count: اعتماد/تعديل الجرد الشهري وخصم استهلاك المبيعات (غير approve:inventory = طلبات الشراء والإنتاج)
+    function capApproveCount() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('approve:count')
+        : userRole() in ['store_manager', 'finance_manager']));
+    }
+    function capDeleteInv() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('delete:inventory') : userRole() == 'finance_manager'));
+    }
+    function capEditReq() {
+      return isAdmin() || (isStaff() && hasPerms() && perm('edit:requests'));
+    }
+    function invCountRead() { return invOp() || capEditInv() || capDraftCount(); }
+
+    // سجل الحركات (دفتر المخزون): إضافة فقط. التصحيح بحركة عكسية معرّفها rv_<معرّف الحركة الأصلية> (مرة واحدة لكل حركة)
+    // • invOp: كل أنواع الحركات، لكن حركات الجرد وخصم المبيعات (وعكسها) تتطلب approve:count
+    // • edit:inventory وحده (مندوب المشتريات): حركات استلام فواتير الشراء وعكسها فقط
+    function mvSrc()      { return request.resource.data.get('source', {}); }
+    function mvSrcType()  { return mvSrc().get('type', ''); }
+    function mvIsCountOrSales() {
+      return request.resource.data.get('type', '') in ['count_in', 'count_out', 'sale']
+        || mvSrcType() in ['count', 'sales_batch']
+        || (mvSrcType() == 'reversal' && mvSrc().get('of', '') in ['count', 'sales_batch']);
+    }
+    function mvIsPurchase() {
+      return mvSrcType() == 'purchase_invoice'
+        || (mvSrcType() == 'reversal' && mvSrc().get('of', '') == 'purchase_invoice');
+    }
+    function mvReversalIdOk(id) {
+      return !('reverses' in request.resource.data) || id == 'rv_' + request.resource.data.reverses;
+    }
+    match /inv_moves/{id} {
+      allow read: if invOp() || capEditInv();
+      allow create: if mvReversalIdOk(id) && (
+        (invOp() && (!mvIsCountOrSales() || capApproveCount())) ||
+        (capEditInv() && mvIsPurchase()));
+      allow update: if false;
+      // دفتر إضافة فقط: لا حذف لأي دور (حتى المالك). التصحيح بحركة عكسية rv_<معرّف> فقط؛ وللحالات الاستثنائية سكربت إداري بحساب الخدمة
+      allow delete: if false;
+    }
+    // الجرد الشهري: المعرّف count-YYYY-MM. الاعتماد/التعديل approve:count. الحذف (إلغاء الجرد بعد عكس حركاته) delete:inventory
+    match /inv_counts/{id} {
+      allow read: if invCountRead();
+      allow create, update: if capApproveCount();
+      allow delete: if finDelete() || capDeleteInv();
+    }
+    // مسودات الجرد: وثيقة لكل شهر count-YYYY-MM، يكتبها من له draft:count ويحذفها المعتمِد عند الاعتماد
+    match /inv_count_drafts/{id} {
+      allow read: if invCountRead();
+      allow create, update: if capDraftCount();
+      allow delete: if capApproveCount();
+    }
+    match /inv_items_meta/{id} {
+      allow read: if invReqRead();
+      allow create, update: if invOp();
+      allow delete: if isAdmin();
+    }
+    // طلبات الشراء: مسودة (draft) ثم إرسال للاعتماد. الترقيم PR-YYYY-NNN من inv_counters، وسجل history يُلحق عند كل تغيير حالة
+    function reqCreate() { return invReqOp() || capEditReq(); }
+    function reqStatusOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['status', 'statusBy', 'statusAt', 'statusNote', 'history', 'updatedAt']);
+    }
+    match /inv_requests/{id} {
+      allow read: if invReqRead() || capEditReq();
+      allow create: if reqCreate() && request.resource.data.status in ['pending', 'draft'];
+      allow update: if reqStatusOnly() && (
+        (invApprover() && request.resource.data.status in ['approved', 'rejected', 'purchased', 'received', 'cancelled']) ||
+        (invReqRead() && resource.data.status in ['approved', 'purchased'] &&
+          request.resource.data.status in ['purchased', 'received']) ||
+        (resource.data.createdBy == request.auth.uid && resource.data.status == 'pending' &&
+          request.resource.data.status == 'cancelled') ||
+        (resource.data.createdBy == request.auth.uid && resource.data.status == 'draft' &&
+          request.resource.data.status == 'pending'));
+      allow delete: if finDelete() || (resource.data.status == 'draft' && resource.data.createdBy == request.auth.uid);
+    }
+    // عدّاد ترقيم طلبات الشراء: وثيقة لكل سنة pr_YYYY بحقل n يزيد فقط (لا ينقص أبداً فلا يتكرر رقم)
+    match /inv_counters/{id} {
+      allow read: if reqCreate() || invReqRead();
+      allow create: if reqCreate() && request.resource.data.n is int && request.resource.data.n >= 1;
+      allow update: if reqCreate() && request.resource.data.n is int && request.resource.data.n > resource.data.n;
+      allow delete: if false;
+    }
+    match /inv_production/{id} {
+      allow read: if invProdOp();
+      allow create: if invProdOp() && request.resource.data.status == 'pending';
+      allow update: if statusOnly() && (
+        (invApprover() && request.resource.data.status in ['approved', 'rejected', 'done', 'cancelled']) ||
+        (invProdOp() && resource.data.status == 'approved' && request.resource.data.status == 'done'));
+      allow delete: if finDelete();
+    }
+
+    // ================= الإيرادات =================
+    function canRevenue() {
+      return isStaff() && (userRole() == 'branch_manager' || userRole() == 'cashier' || userRole() == 'shift_supervisor' ||
+                           userRole() == 'accountant' || userRole() == 'finance_manager');
+    }
+    function revOp() { return isAdmin() || (isStaff() && (hasPerms() ? perm('revenue-receipt') : canRevenue())); }
+    match /revenue_receipts/{docId} {
+      allow read, create: if revOp();
+      allow update: if isAdmin() || (isStaff() && (hasPerms()
+        ? (perm('revenue-receipt') && (perm('edit:ops') || finEdit()))
+        : (canRevenue() && (!isAccountant() || finEdit()))));
+      allow delete: if isAdmin() || (isStaff() && (hasPerms()
+        ? (perm('revenue-receipt') && finDelete())
+        : (canRevenue() && (!isAccountant() || finDelete()))));
+    }
+
+    // ================= الإشعارات والتعاميم (docs/NOTICES.md) =================
+    // notices/{id}: إشعارات المطبخ التلقائية (kind=kitchen) والتعاميم (kind=circular). يقرؤها كل موظف (والمشاهد عبر القاعدة العامة)؛ التصفية بحسب الجمهور
+    //   تتم في العميل (استعلام القائمة لا يمكن إثبات الجمهور فيه) — لذلك لا يحمل الإشعار العام أي مبلغ أو كمية.
+    //   الإنشاء: التعميم لمدير الفرع أو من لديه edit:notices؛ إشعار المطبخ لمن يكتب المواد الخام/الوصفات (يُنشئه التطبيق عند الحفظ)، والمنشئ = المستخدم نفسه.
+    //   لا تعديل إلا أرشفة/إعادة تفعيل (active) للتعاميم لمن يكتبها؛ لا حذف.
+    // notice_fin/{id}: قيم السعر/العبوة/الهالك/الناتج والمكوّنات لإشعار المطبخ — لا يقرؤها إلا من يقرأ cost_ingredients (needs=ing) أو cost_recipes (needs=rec).
+    // notice_acks/{noticeId}__{uid}: استلام المستخدم؛ لا يُنشئه إلا صاحبه ولا يتغيّر بعد إنشائه؛ يقرأ المستخدم استلامه فقط ويقرأ الكل من يملك edit:notices/مدير الفرع.
+    // notice_meta/head: عدّاد seq يرتفع بواحد مع كل إشعار جديد (العملاء يستمعون لهذه الوثيقة وحدها فيقل عدد القراءات).
+    function ntcCircWriter() { return isAdmin() || (isStaff() && hasPerms() && perm('edit:notices')); }
+    function ntcKitchenWriter() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['edit:costs', 'edit:inventory', 'purchase-system'])
+        : (capEditInv() || canCreatePurchases())));
+    }
+    function ntcStrOk(v, n) { return v is string && v.size() <= n; }
+    function ntcNoticeShapeOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['kind', 'title', 'body', 'details', 'audience', 'users', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'requireAck', 'active', 'count', 'fin'])
+        && d.keys().hasAll(['kind', 'title', 'body', 'audience', 'createdBy', 'createdAt', 'updatedAt', 'requireAck', 'active'])
+        && d.kind in ['kitchen', 'circular']
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.body is string && d.body.size() <= 4000
+        && d.get('details', []) is list && d.get('details', []).size() <= 60
+        && d.get('users', []) is list && d.get('users', []).size() <= 200
+        && (d.audience == 'all' || (d.audience is list && d.audience.size() <= 12 && (d.audience.size() + d.get('users', []).size()) >= 1))
+        && ntcStrOk(d.get('createdByName', ''), 200)
+        && d.createdBy == request.auth.uid
+        && d.createdAt == request.time && d.updatedAt == request.time
+        && d.requireAck == true && d.active == true
+        && d.get('count', 0) is int && d.get('count', 0) >= 0 && d.get('count', 0) <= 5000
+        && d.get('fin', '') in ['', 'ing', 'rec'];
+    }
+    match /notices/{id} {
+      allow read: if isStaff();
+      allow create: if ntcNoticeShapeOk()
+        && ((request.resource.data.kind == 'circular' && ntcCircWriter() && !request.resource.data.keys().hasAny(['details', 'fin', 'count']))
+            || (request.resource.data.kind == 'kitchen' && ntcKitchenWriter() && !request.resource.data.keys().hasAny(['users'])));
+      allow update: if ntcCircWriter()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'updatedAt', 'deactivatedAt', 'deactivatedBy'])
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /notice_fin/{id} {
+      allow read: if isAdmin() || (isStaff() && (resource.data.needs == 'rec' ? costRecRead() : costIngRead()));   // مدير الفرع يقرأ المجموعة كاملة (النسخة الاحتياطية)؛ غيره بالمعرّف get
+      allow create: if ntcKitchenWriter()
+        && request.resource.data.keys().hasOnly(['noticeId', 'needs', 'rows', 'createdBy', 'createdAt'])
+        && request.resource.data.keys().hasAll(['noticeId', 'needs', 'rows', 'createdBy', 'createdAt'])
+        && request.resource.data.noticeId == id
+        && request.resource.data.needs in ['ing', 'rec']
+        && request.resource.data.rows is list && request.resource.data.rows.size() <= 60
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/notices/$(id)).data.createdBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /notice_acks/{ackId} {
+      allow read: if isStaff() && (resource.data.uid == request.auth.uid || ntcCircWriter());
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['noticeId', 'uid', 'username', 'name', 'ackedAt'])
+        && request.resource.data.keys().hasAll(['noticeId', 'uid', 'ackedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.noticeId is string && request.resource.data.noticeId.size() >= 1 && request.resource.data.noticeId.size() <= 60
+        && ackId == request.resource.data.noticeId + '__' + request.auth.uid
+        && request.resource.data.get('username', '') == userDoc().get('username', '')
+        && request.resource.data.get('name', '') == userDoc().get('name', '')
+        && request.resource.data.ackedAt == request.time
+        && exists(/databases/$(database)/documents/notices/$(request.resource.data.noticeId));
+      allow update, delete: if false;
+    }
+    match /notice_meta/{id} {
+      allow read: if isStaff();
+      allow create: if id == 'head' && (ntcCircWriter() || ntcKitchenWriter())
+        && request.resource.data.keys().hasOnly(['seq', 'updatedAt'])
+        && request.resource.data.seq == 1 && request.resource.data.updatedAt == request.time;
+      allow update: if id == 'head' && (ntcCircWriter() || ntcKitchenWriter())
+        && request.resource.data.keys().hasOnly(['seq', 'updatedAt'])
+        && request.resource.data.seq == resource.data.seq + 1 && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ================= المجموعات التشغيلية =================
+    // القراءة والإضافة: أي موظف (له دور). التعديل: حسب الصلاحية (قديماً: مدير الفرع ومدير الحسابات والكاشير
+    // ومشرف الزيارة، والمحاسب بصلاحية التعديل). الحذف: صلاحية الحذف المالية.
+    function isOperational(collection) {
+      return collection in [
+        'cashier_reports', 'cashier_closures', 'cashier_names',
+        'custody_users', 'custody', 'custody_ledger',
+        'opening_logs', 'closing_logs', 'visit_reports',
+        'purchase_orders', 'production_orders',
+        'daily_reports', 'op_reports', 'forms_data', 'operational_forms',
+        'monthly_reports', 'monthly_report_chunks'
+      ];
+    }
+    function canUpdateOperational() {
+      return isAdmin() || (isStaff() && (hasPerms()
+        ? permAny(['edit:ops', 'edit:finance'])
+        : (isFinanceManager() || isCashier() || isVisitSup() || (isAccountant() && finEdit()))));
+    }
+    // الحذف: صلاحية الحذف المالية، أو delete:ops لمن يعمل بصلاحيات فردية (مدير الفرع يمرّ عبر finDelete)
+    function canDeleteOperational() {
+      return finDelete() || (isStaff() && perm('delete:ops'));
+    }
+    // التقارير المالية الشهرية: رفعها وتعديلها وحذفها بصلاحية edit:reports لمن يعمل بصلاحيات فردية
+    function reportsEdit(collection) {
+      return collection in ['monthly_reports', 'monthly_report_chunks'] && isStaff() && perm('edit:reports');
+    }
+
+    // تقفيل الكاشير: للمحاسب مراجعة محاسبية لمرة واحدة
+    match /cashier_reports/{docId} {
+      allow read, create: if isStaff() && visitOk('cashier_reports');
+      allow update: if (canUpdateOperational() && visitOk('cashier_reports')) || isAccountantFirstReview();
+      allow delete: if canDeleteOperational();
+    }
+
+    // مجموعات يصل إليها مشرف الزيارات: تقارير الزيارات دائماً؛ وغيرها فقط بمفتاح صفحة صريح في perms (لا يكفي وجود perms)
+    function visitExtra(collection) {
+      return hasPerms() && (
+        (collection in ['cashier_reports', 'cashier_closures', 'cashier_names'] && permAny(['cashier', 'reports', 'salesreport']))
+        || (collection in ['custody_users', 'custody', 'custody_ledger'] && permAny(['custody', 'custodyreport']))
+        || (collection == 'opening_logs' && perm('opening'))
+        || (collection == 'closing_logs' && perm('closing'))
+        || (collection in ['daily_reports', 'op_reports'] && permAny(['opreports', 'opening', 'closing']))
+        || (collection in ['forms_data', 'operational_forms'] && perm('forms'))
+        || (collection in ['purchase_orders'] && permAny(['purchase', 'purchase-system']))
+        || (collection == 'production_orders' && perm('production'))
+        || (collection in ['monthly_reports', 'monthly_report_chunks'] && perm('monthlyreports')));
+    }
+    function visitOk(collection) { return !visitRestricted() || collection == 'visit_reports' || visitExtra(collection); }
+
+    // ================= ملفات تقارير الزيارات (PDF) =================
+    // وثائق وصفية صغيرة (visit_report_files) + قطع base64 (visit_report_chunks، معرّف الوثيقة fileId_idx). ليستا ضمن isOperational عمداً:
+    // مجموعات التشغيل العامة تُقرأ لأي موظف، أما هذه فمحصورة فيمن يرى صفحة تقارير الزيارات (مدير الفرع، مشرف الزيارات، مفتاح vreports) والمشاهد (قراءة فقط عبر القاعدة العامة أدناه).
+    // الكتابة: مدير الفرع/مشرف الزيارات، أو (بصلاحيات فردية) vreports مع visit أو edit:ops. الحذف: مدير الفرع أو delete:ops/delete:finance (كحذف سجلات التشغيل).
+    function vpdfRead()  { return isAdmin() || isVisitSup() || (isStaff() && perm('vreports')); }
+    function vpdfWrite() { return isAdmin() || isVisitSup() || (isStaff() && perm('vreports') && permAny(['visit', 'edit:ops'])); }
+    function vpdfDelete() { return vpdfRead() && canDeleteOperational(); }
+    function vpdfMetaOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['visitDate', 'fileName', 'size', 'chunks', 'pages', 'note', 'text', 'branch', 'visitor', 'uploadedBy', 'uploadedByName', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['visitDate', 'fileName', 'size', 'chunks', 'uploadedBy', 'createdAt'])
+        && d.visitDate is string && d.visitDate.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
+        && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 200
+        && d.size is int && d.size >= 1 && d.size <= 10485760
+        && d.chunks is int && d.chunks >= 1 && d.chunks <= 24
+        && d.uploadedBy is string && d.uploadedBy.size() <= 128
+        && d.createdAt is timestamp
+        && (!('pages' in d) || (d.pages is int && d.pages >= 0 && d.pages <= 5000))
+        && (!('note' in d) || (d.note is string && d.note.size() <= 300))
+        && (!('text' in d) || (d.text is string && d.text.size() <= 4000))
+        && (!('branch' in d) || (d.branch is string && d.branch.size() <= 40))
+        && (!('visitor' in d) || (d.visitor is string && d.visitor.size() <= 40))
+        && (!('uploadedByName' in d) || (d.uploadedByName is string && d.uploadedByName.size() <= 100));
+    }
+    match /visit_report_files/{fileId} {
+      allow read: if vpdfRead();
+      allow create: if vpdfWrite() && vpdfMetaOk() && request.resource.data.uploadedBy == request.auth.uid;
+      // التعديل: التاريخ والملاحظة والفرع والمشرف فقط؛ الملف نفسه (الاسم/الحجم/الأجزاء/الرافع) لا يتغير
+      allow update: if vpdfWrite() && vpdfMetaOk()
+        && request.resource.data.fileName == resource.data.fileName
+        && request.resource.data.size == resource.data.size
+        && request.resource.data.chunks == resource.data.chunks
+        && request.resource.data.uploadedBy == resource.data.uploadedBy;
+      allow delete: if vpdfDelete();
+    }
+    function vpdfChunkOk(fileId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['fileId', 'idx', 'data', 'uploadedBy'])
+        && d.keys().hasAll(['fileId', 'idx', 'data'])
+        && d.fileId is string && d.fileId.size() >= 1 && d.fileId.size() <= 40
+        && d.idx is int && d.idx >= 0 && d.idx < 24
+        && fileId == d.fileId + '_' + string(d.idx)
+        && (!('uploadedBy' in d) || d.uploadedBy == request.auth.uid)
+        && d.data is string && d.data.size() <= 800000;
+    }
+    match /visit_report_chunks/{chunkId} {
+      allow read: if vpdfRead();
+      allow create, update: if vpdfWrite() && vpdfChunkOk(chunkId);
+      allow delete: if vpdfDelete();
+    }
+
+    // ================= تقييمات Google (google_reviews / google_reviews_history) =================
+    // بيانات تُستورد من ملف JSON (لا واجهة Google): google_reviews/snapshot (الملخص + التقييمات + سجل المؤشرات hist) وعند ضخامتها google_reviews/chunk_N.
+    // ليست ضمن isOperational عمداً: لا يقرؤها كاشير/مشرف زيارات/مشرف وردية/...إلخ إلا بمفتاح الصفحة greviews.
+    // القراءة: مدير الفرع + من علّم له greviews (+ المشاهد/المالك القديم عبر قاعدة المشاهد العامة أدناه). الكتابة: مدير الفرع أو edit:greviews؛ المشاهد لا يكتب أبداً.
+    function grRead()  { return isAdmin() || (isStaff() && perm('greviews')); }
+    function grWrite() { return isAdmin() || (isStaff() && perm('edit:greviews')); }
+    function grDate(v) { return v is string && v.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'); }
+    function grSummaryOk(s) {
+      return s is map
+        && s.keys().hasOnly(['place', 'city', 'source', 'extracted_on', 'average', 'total_ratings', 'with_text', 'stars_only', 'by_stars', 'url', 'partial', 'note'])
+        && s.keys().hasAll(['extracted_on', 'average', 'total_ratings', 'by_stars'])
+        && grDate(s.extracted_on)
+        && s.average is number && s.average >= 0 && s.average <= 5
+        && s.total_ratings is int && s.total_ratings >= 0 && s.total_ratings <= 10000000
+        && (!('with_text' in s) || (s.with_text is int && s.with_text >= 0 && s.with_text <= 10000000))
+        && (!('stars_only' in s) || (s.stars_only is int && s.stars_only >= 0 && s.stars_only <= 10000000))
+        && (!('place' in s) || (s.place is string && s.place.size() <= 120))
+        && (!('city' in s) || (s.city is string && s.city.size() <= 80))
+        && (!('source' in s) || (s.source is string && s.source.size() <= 60))
+        && (!('url' in s) || (s.url is string && s.url.size() <= 300))
+        && (!('partial' in s) || (s.partial is int && s.partial >= 0 && s.partial <= 1))
+        && (!('note' in s) || (s.note is string && s.note.size() <= 400))
+        && s.by_stars is map && s.by_stars.keys().hasOnly(['1', '2', '3', '4', '5']) && s.by_stars.keys().hasAll(['1', '2', '3', '4', '5']);
+    }
+    function grSnapshotOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['v', 'summary', 'reviews', 'chunks', 'count', 'hist', 'importId', 'importedAt', 'importedBy', 'importedByName', 'fileName'])
+        && d.keys().hasAll(['v', 'summary', 'chunks', 'count', 'hist', 'importId', 'importedAt', 'importedBy'])
+        && d.v == 1 && grSummaryOk(d.summary)
+        && d.chunks is int && d.chunks >= 0 && d.chunks <= 20
+        && d.count is int && d.count >= 0 && d.count <= 5000
+        && ((d.chunks == 0) == ('reviews' in d))
+        && (!('reviews' in d) || (d.reviews is list && d.reviews.size() <= 5000))
+        && d.hist is list && d.hist.size() <= 60
+        && d.importId is string && d.importId.matches('^[A-Za-z0-9_-]{1,40}$')
+        && d.importedAt is timestamp && d.importedBy == request.auth.uid
+        && (!('importedByName' in d) || (d.importedByName is string && d.importedByName.size() <= 100))
+        && (!('fileName' in d) || (d.fileName is string && d.fileName.size() <= 200));
+    }
+    function grChunkOk(docId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['v', 'idx', 'importId', 'reviews'])
+        && d.keys().hasAll(['v', 'idx', 'importId', 'reviews'])
+        && d.v == 1 && d.idx is int && d.idx >= 0 && d.idx < 20 && docId == 'chunk_' + string(d.idx)
+        && d.importId is string && d.importId.matches('^[A-Za-z0-9_-]{1,40}$')
+        && d.reviews is list && d.reviews.size() <= 5000;
+    }
+    match /google_reviews/{docId} {
+      allow read: if grRead();
+      allow create, update: if grWrite() && ((docId == 'snapshot' && grSnapshotOk()) || (docId.matches('^chunk_[0-9]{1,2}$') && grChunkOk(docId)));
+      allow delete: if grWrite() && (docId == 'snapshot' || docId.matches('^chunk_[0-9]{1,2}$'));
+    }
+    function grHistoryOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['importId', 'importedAt', 'importedBy', 'importedByName', 'extractedOn', 'average', 'total', 'withText', 'starsOnly', 'byStars', 'reviewsCount', 'replies', 'hidden', 'fileName'])
+        && d.keys().hasAll(['importId', 'importedAt', 'importedBy', 'extractedOn', 'average', 'total'])
+        && d.importId is string && d.importId.matches('^[A-Za-z0-9_-]{1,40}$')
+        && d.importedAt is timestamp && d.importedBy == request.auth.uid
+        && grDate(d.extractedOn)
+        && d.average is number && d.average >= 0 && d.average <= 5
+        && d.total is int && d.total >= 0 && d.total <= 10000000
+        && (!('withText' in d) || (d.withText is int && d.withText >= 0))
+        && (!('starsOnly' in d) || (d.starsOnly is int && d.starsOnly >= 0))
+        && (!('reviewsCount' in d) || (d.reviewsCount is int && d.reviewsCount >= 0 && d.reviewsCount <= 5000))
+        && (!('replies' in d) || (d.replies is int && d.replies >= 0))
+        && (!('hidden' in d) || (d.hidden is int && d.hidden >= 0))
+        && (!('byStars' in d) || (d.byStars is map && d.byStars.size() <= 5))
+        && (!('importedByName' in d) || (d.importedByName is string && d.importedByName.size() <= 100))
+        && (!('fileName' in d) || (d.fileName is string && d.fileName.size() <= 200));
+    }
+    // سجل الاستيراد: يُنشأ مرة ويبقى (لا تعديل)؛ الحذف لمن يكتب فقط
+    match /google_reviews_history/{importId} {
+      allow read: if grRead();
+      allow create: if grWrite() && importId.matches('^[A-Za-z0-9_-]{1,40}$') && grHistoryOk() && request.resource.data.importId == importId;
+      allow update: if false;
+      allow delete: if grWrite();
+    }
+
+    match /{collection}/{docId} {
+      allow read, create: if isStaff() && isOperational(collection) && collection != 'cashier_reports' && visitOk(collection);
+      allow update: if isOperational(collection) && collection != 'cashier_reports' && (canUpdateOperational() || reportsEdit(collection)) && visitOk(collection);
+      allow delete: if isOperational(collection) && collection != 'cashier_reports' && (canDeleteOperational() || reportsEdit(collection)) && visitOk(collection);
+    }
+
+    // ================= المشاهد (owner_viewer): قراءة فقط لكل شيء =================
+    // القواعد في Firestore تُجمع بالـ OR عبر كل match مطابق، فلا حاجة لتعديل القواعد أعلاه.
     match /{document=**} {
-      allow read, write: if false;
+      allow read: if isViewer();
     }
 
+    // أي مجموعة غير مذكورة أعلاه: مغلقة افتراضياً.
   }
 }
