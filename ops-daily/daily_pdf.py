@@ -83,7 +83,7 @@ pr=[(x['date'],f"{x['sup']} — {x['no']}",f(float(x['total'] or 0),2),x.get('de
 sl('المشتريات والمصروفات','نقل فواتير المنصة إلى رواء',('<div class="h3">ما نُقل اليوم</div>'+tbl(['التاريخ','المورد والفاتورة','المبلغ','المستند في رواء','ملاحظة'],dr,'t',18) if dr else '<div class="card" style="font-size:22px">لا توجد فواتير جديدة نُقلت في هذه الدورة.</div>')+
  ('<div class="h3" style="margin-top:14px">معلّقة تحتاج قراراً</div>'+tbl(['التاريخ','المورد والفاتورة','المبلغ','الوصف','الحالة'],pr,'t',18) if pr else '<div class="card" style="font-size:22px;border-right:8px solid #2E6B3A">✔ لا توجد فواتير معلّقة — كل فواتير المنصة منذ 1 نوفمبر منقولة.</div>'))
 # 4 receipts
-nr=[(dar(x['day']),x['shift'],f(x['cash'],2)) for x in nocash[-14:]]
+nr=[(dar(x['day']),x['shift'],f(x['cash'],2)) for x in nocash[-10:]]
 sl('استلام الإيرادات النقدية','إيصالات الاستلام في المنصة مقابل الكاش في التقفيلات',kp([('إيصالات يوم العمل',str(J['day_receipts']),'إيصال مسجل',G if J['day_receipts'] else AM),('النقد المستلم منذ بداية الشهر',f(J['rec_mtd'],2),'ر.س بإيصالات',G),('ورديات بدون إيصال',str(len(nocash)),f"{f(sum(x['cash'] for x in nocash),2)} ر.س",RD if nocash else G)],3)+
  (tbl(['اليوم','الوردية','النقد ر.س'],nr,'t sm',18) if nr else '<div class="card" style="font-size:22px">✔ كل ورديات الشهر التي فيها نقد لها إيصال استلام.</div>'))
 # 5 prices & data quality
