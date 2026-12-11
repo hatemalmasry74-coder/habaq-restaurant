@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // قواعد Firestore الموحدة لمنصات حباق وسدف ولانتيكو (brands-ops)
-// نسخة القواعد: 2026-12-07b (google-reviews + حقول التقرير الجزئي partial/note في الملخص) — سابقاً: 2026-12-07 (google-reviews) — أُضيفت google_reviews و google_reviews_history (تقييمات Google المستوردة من ملف JSON). يجب نشر هذه القواعد على مشاريع Firebase الثلاثة قبل نشر التطبيق.
+// نسخة القواعد: 2026-12-11 (b2b-sales: b2b_customers و b2b_sales و b2b_payments) — سابقاً: 2026-12-07b (google-reviews + حقول التقرير الجزئي partial/note في الملخص) — سابقاً: 2026-12-07 (google-reviews) — أُضيفت google_reviews و google_reviews_history (تقييمات Google المستوردة من ملف JSON). يجب نشر هذه القواعد على مشاريع Firebase الثلاثة قبل نشر التطبيق.
 // (سابقاً: 2026-12-06 (visit-pdf) — visit_report_files و visit_report_chunks.)
 // تُنشر هذه القواعد نفسها على مشاريع Firebase الثلاثة؛ كل براند في مشروع مستقل، فعزل البراندات
 // يأتي من أن حسابات موظفي كل براند موجودة في مشروع براندهم فقط.
@@ -1152,6 +1152,63 @@ service cloud.firestore {
       allow create: if grWrite() && importId.matches('^[A-Za-z0-9_-]{1,40}$') && grHistoryOk() && request.resource.data.importId == importId;
       allow update: if false;
       allow delete: if grWrite();
+    }
+
+    // ================= مبيعات B2B بالآجل: b2b_customers / b2b_sales / b2b_payments =================
+    // يقرأ: مدير الفرع + المحاسب ومدير الحسابات (أو من علّم له المدير b2b-sales)، والمشاهد عبر قاعدة المشاهد العامة.
+    // يكتب: مدير الفرع + من يملك edit:finance (المحاسب بصلاحية التعديل، مدير الحسابات). الحذف بصلاحية الحذف المالية.
+    function b2bRead() {
+      return isAdmin() || (isStaff() && (hasPerms() ? perm('b2b-sales') : (isAccountant() || isFinanceManager())));
+    }
+    function b2bWrite() {
+      return b2bRead() && finEdit();
+    }
+    function b2bStr(k, n) {
+      return !(k in request.resource.data) || (request.resource.data[k] is string && request.resource.data[k].size() <= n);
+    }
+    function b2bNum(k) {
+      return !(k in request.resource.data) || (request.resource.data[k] is number && request.resource.data[k] >= 0 && request.resource.data[k] < 1000000000);
+    }
+    function b2bCustShapeOk() {
+      return request.resource.data.keys().hasOnly(['name', 'phone', 'vatNo', 'note', 'createdAt', 'createdBy'])
+        && request.resource.data.keys().hasAll(['name'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
+        && b2bStr('phone', 30) && b2bStr('vatNo', 30) && b2bStr('note', 300) && b2bStr('createdAt', 40) && b2bStr('createdBy', 120);
+    }
+    function b2bSaleShapeOk() {
+      return request.resource.data.keys().hasOnly(['customerId', 'customerName', 'date', 'number', 'lines', 'total', 'vat', 'subtotal', 'note', 'createdAt', 'createdBy'])
+        && request.resource.data.keys().hasAll(['customerId', 'date', 'number', 'lines', 'total'])
+        && request.resource.data.customerId is string && request.resource.data.customerId.size() >= 1 && request.resource.data.customerId.size() <= 60
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.number is string && request.resource.data.number.size() >= 1 && request.resource.data.number.size() <= 40
+        && request.resource.data.lines is list && request.resource.data.lines.size() >= 1 && request.resource.data.lines.size() <= 60
+        && request.resource.data.total is number && request.resource.data.total >= 0 && request.resource.data.total < 1000000000
+        && b2bNum('vat') && b2bNum('subtotal')
+        && b2bStr('customerName', 120) && b2bStr('note', 400) && b2bStr('createdAt', 40) && b2bStr('createdBy', 120);
+    }
+    function b2bPayShapeOk() {
+      return request.resource.data.keys().hasOnly(['customerId', 'customerName', 'date', 'amount', 'method', 'note', 'ref', 'createdAt', 'createdBy'])
+        && request.resource.data.keys().hasAll(['customerId', 'date', 'amount'])
+        && request.resource.data.customerId is string && request.resource.data.customerId.size() >= 1 && request.resource.data.customerId.size() <= 60
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000000
+        && b2bStr('customerName', 120) && b2bStr('method', 40) && b2bStr('note', 400) && b2bStr('ref', 60)
+        && b2bStr('createdAt', 40) && b2bStr('createdBy', 120);
+    }
+    match /b2b_customers/{docId} {
+      allow read: if b2bRead();
+      allow create, update: if b2bWrite() && b2bCustShapeOk();
+      allow delete: if b2bRead() && finDelete();
+    }
+    match /b2b_sales/{docId} {
+      allow read: if b2bRead();
+      allow create, update: if b2bWrite() && b2bSaleShapeOk();
+      allow delete: if b2bRead() && finDelete();
+    }
+    match /b2b_payments/{docId} {
+      allow read: if b2bRead();
+      allow create, update: if b2bWrite() && b2bPayShapeOk();
+      allow delete: if b2bRead() && finDelete();
     }
 
     match /{collection}/{docId} {
