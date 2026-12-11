@@ -26,3 +26,7 @@ python reels.py --script scripts/m2.json --voice-dir rec/m2   # الريلز: ou
 ## مفاتيح الأهداف داخل الوحدة
 
 `head` · `h3:N` · `lead:N` · `p:N` (خارج الصناديق والجداول) · `table:N` · `table:N/row:K` (K=1 أول صف بعد العنوان) · `table:N/col:K` · `ol:N/li:K` · `box:mis` · `box:chk/li:K` · `box:scn/p:K`
+
+## Reel covers and YouTube thumbnail (`covers/`)
+Copy `cover.html` and `thumb.html` next to the presenter photo (`hatem5.jpg`), edit the titles in `render.py`, then
+`SSL_CERT_FILE=/root/.ccr/ca-bundle.crt python3 covers/render.py <that folder>`.

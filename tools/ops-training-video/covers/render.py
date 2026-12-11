@@ -10,7 +10,7 @@ R = [("m5-r1-ice","🧊","الثلج اللي في مشروبك","أكل ولا 
      ("m5-r6-burger","🍔","برجر ميديم؟","لأ!"),
      ("m5-r7-corrective","⚠️","الحرارة عدّت الحد…","الموظف يعمل إيه؟"),
      ("m5-r8-why","👨‍🍳","الشيف غاب النهارده…","أكلك آمن؟")]
-import pathlib; d = pathlib.Path(__file__).parent.resolve()
+import pathlib; d = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '.').resolve()  # holds cover.html, thumb.html and hatem5.jpg
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/opt/pw-browsers/chromium-1243/chrome-linux64/chrome')
     pg = b.new_page(viewport={'width':1080,'height':1920})
