@@ -32,7 +32,8 @@ def grouped(cats,a,b,w=1680,h=470,la='1–10 نوفمبر',lb='1–10 ديسمب
 def mini_leg(parts,tot,fs=21,cols=1):
     return f'<div style="display:grid;grid-template-columns:repeat({cols},1fr);gap:9px">'+''.join(f'<div style="display:grid;grid-template-columns:22px 1fr 110px 74px;gap:10px;align-items:center;font-size:{fs}px;background:#fff;border-radius:10px;padding:7px 14px;border:1.5px solid {LINE}"><span style="width:20px;height:20px;border-radius:5px;background:{c}"></span><b>{a}</b><span style="text-align:left">{f(v)}</span><span style="text-align:left;color:{BRN}">{pc(v/tot*100,0)}</span></div>' for a,v,c in parts if v>0)+'</div>'
 # ---------- derived figures
-DAYS=10;MDAYS=31;FIX10=J['fixed']['total']*DAYS/MDAYS
+DAYS=10;MDAYS=31;FIX_M=J['fixed']['total']*DAYS/MDAYS;MKT10=float(BED.get('bed-op-marketing') or 0)*DAYS/MDAYS
+FIX10=FIX_M-MKT10  # لا تسويق في ديسمبر (قرار الإدارة)
 best=max(C['days'],key=lambda d:d['total']);worst=min(C['days'],key=lambda d:d['total'])
 NOV_ACT=0.304  # نسبة التكلفة الفعلية من جرد نوفمبر
 NEWP=1.25/1.15  # سعر عجين نابولي من لانتيكو (صافي) مقابل 1.00 في المنصة
@@ -44,7 +45,7 @@ def adj(X,new=False):
 AC,AP=adj(C,True),adj(P)
 LP=[x for x in J['pur'] if 'لانتيكو' in x['sup']];LT=sum(x['total'] for x in LP)
 RW_COST=427.0  # تكلفة الأصناف المسجلة في رواء (costPerUnit × الكمية) 1–10 ديسمبر
-NET=C['NET'];GP=NET-AC['tot'];NETR=GP-FIX10;NETR_P=P['NET']-AP['tot']-FIX10*1  # نفس الطريقة
+NET=C['NET'];GP=NET-AC['tot'];NETR=GP-FIX10;NETR_P=P['NET']-AP['tot']-FIX_M  # نفس الطريقة
 gapd=BE-C['avg']
 import collections as _c
 _g=lambda X:_c.Counter({'المخبوزات والمعجنات':sum(x['sales'] for x in X['items'] if any(k in x['name'] for k in ('مسخن','سباريلا','فيتا','بابكا','فوكاشيا','Focaccia')))})
@@ -57,7 +58,7 @@ sl('الملخص التنفيذي','أول 10 أيام من ديسمبر 2026 م
  ('متوسط الفاتورة',f(C['ticket'],2),f"ر.س · نوفمبر {f(P['ticket'],2)} ({ch(C['ticket'],P['ticket'])})",MAR),
  ('أيام فوق نقطة التعادل',f"<bdi dir=ltr>{C['above']} / {DAYS}</bdi>",f"التعادل {f(BE)} ر.س يومياً · نوفمبر <bdi dir=ltr>{P['above']} / {DAYS}</bdi>",G),
  ('تكلفة المبيعات المعتمدة',pc(AC['tot']/NET*100,1),f"{f(AC['tot'])} ر.س · وصفات + تصحيح + هدر 10%",AM),
- ('صافي النتيجة التقديرية',f(NETR),f"ر.س بعد {f(FIX10)} تكاليف ثابتة (10/31 من الشهر)",G if NETR>=0 else RD),
+ ('صافي النتيجة التقديرية',f(NETR),f"ر.س بعد {f(FIX10)} تكاليف ثابتة (10/31 · بدون تسويق)",G if NETR>=0 else RD),
  ('فرق المنصة عن رواء',bd(C['plat']-C['T']),f"ر.س · {C['match']} أيام مطابقة من {DAYS}",AM)])+
  f'<div class="verdict" style="font-size:23px;line-height:1.75"><b>الخلاصة:</b> بداية ديسمبر هي الأقوى منذ الافتتاح: المبيعات {f(C["T"])} ر.س بنمو {(C["T"]/P["T"]-1)*100:.0f}% عن أول 10 أيام من نوفمبر، ومتوسط اليوم {f(C["avg"])} ر.س — على بُعد {f(gapd)} ر.س فقط من نقطة التعادل، و{C["above"]} أيام تجاوزتها (مقابل صفر في نوفمبر). '
  f'النتيجة التقديرية للفترة <b>{f(NETR)} ر.س</b> بتكلفة مواد {pc(AC["tot"]/NET*100,1)}. <b>تم تغيير مورد العجين والخبز</b> إلى «لانتيكو للمطاعم»، والعجين الحالي أفضل بكثير من السابق بشهادة العملاء والشيف — وتزامن ذلك مع نمو المخبوزات <b>{(CC_["المخبوزات والمعجنات"]/CN_["المخبوزات والمعجنات"]-1)*100:.0f}%</b>. أهم المخاطر: مشتريات الأكواب والشاي والجبن وغيرها غير مسجلة منذ 28 نوفمبر، و{CA["nore"]} وردية نقدية بلا إيصال، وعجز نقدي 81 ر.س يوم 10 ديسمبر.</div>')
@@ -172,9 +173,12 @@ add('<b>تكاليف الموظفين</b>',None,'h')
 for n,k in EMP: x=(v(k) if k else EMP_O)*R;add(n,x,'',x)
 EMPT=(sum(v(k) for _,k in EMP if k)+EMP_O)*R;add('إجمالي تكاليف الموظفين',EMPT,'tot',EMPT)
 add('<b>مصروفات تشغيلية وإدارية</b>',None,'h')
-for n,k in OTH: x=(MC if k=='' else GOV if k=='-gov' else v(k))*R;add(n,x,'',x)
-OPX=FIX10-OCCT-EMPT;add('إجمالي المصروفات التشغيلية والإدارية',OPX,'tot',OPX)
-add('إجمالي المصروفات الثابتة',FIX10,'tot',FIX10)
+for n,k in OTH:
+    x=(MC if k=='' else GOV if k=='-gov' else v(k))*R
+    if k=='bed-op-marketing': add('التسويق والإعلان (لا تسويق في ديسمبر)',0.0,'',x)
+    else: add(n,x,'',x)
+OPX=FIX10-OCCT-EMPT;add('إجمالي المصروفات التشغيلية والإدارية',OPX,'tot',OPX+MKT10)
+add('إجمالي المصروفات الثابتة',FIX10,'tot',FIX_M)
 add('صافي الربح (الخسارة) التقديري',NETR,'fin',NETR_P)
 def fr(x): return '' if x is None else (f'<span class="neg">({f(abs(x))})</span>' if x<0 else f(x))
 pp=lambda x:pc(x/NET*100,1)
@@ -190,11 +194,11 @@ def render(rs):
         sty+=";padding:4px 12px";html+=f'<tr><td style="{sty}">{a}</td><td style="{sty};text-align:left">{vv}</td><td style="{sty};text-align:left">{pp(b) if b else ""}</td><td style="{sty};text-align:left;color:{"#fff" if cls=="fin" else BRN}">{ov}</td></tr>'
     return f'<table class="t" style="font-size:18px;line-height:1.2"><tr><th>البند</th><th style="text-align:left">1–10 ديسمبر</th><th style="text-align:left">% الصافي</th><th style="text-align:left">1–10 نوفمبر</th></tr>{html}</table>'
 sp=[('تكلفة المواد',AC['tot'],'#B5523B'),('الموظفون',EMPT,MAR),('الإشغال والمرافق',OCCT,AM),('تشغيلية وإدارية',OPX,'#8A8178')]
-sl('قائمة الدخل التقديرية — 1 إلى 10 ديسمبر','ر.س · صافي قبل الضريبة · المصروفات الثابتة = الشهرية من دراسة نقطة التعادل × 10/31 · نوفمبر بنفس الطريقة',
+sl('قائمة الدخل التقديرية — 1 إلى 10 ديسمبر','ر.س · صافي قبل الضريبة · المصروفات الثابتة من دراسة التعادل × 10/31 · ديسمبر بلا تسويق',
  f'<div class="row" style="gap:26px;flex:0"><div class="col" style="flex:1">{render(rows[:cut])}'
  f'<div class="row" style="gap:16px;align-items:center"><div style="flex:0 0 175px">{donut(sp,175,0.55,(f(NET),"صافي"))}</div><div style="flex:1">{mini_leg(sp,NET,13,2)}</div></div></div>'
- f'<div class="col" style="flex:1">{render(rows[cut:])}<div class="verdict" style="font-size:18.5px;padding:14px 22px;line-height:1.6">مجمل الربح <b>{pc(GP/NET*100,1)}</b> · الموظفون <b>{pc(EMPT/NET*100,1)}</b> · الإشغال <b>{pc(OCCT/NET*100,1)}</b> · صافي النتيجة <b>{f(NETR)} ر.س ({pc(NETR/NET*100,1)})</b>. بسيناريو تكلفة جرد نوفمبر (30.4%) تصبح النتيجة <b>{f(NET-NET*NOV_ACT-FIX10)}</b> ر.س — المطعم الآن عند نقطة التعادل تقريباً.</div>'
- +card('المصروفات من دراسة التعادل لحين اعتماد مسير ديسمبر والفواتير الفعلية.',15)+'</div></div>')
+ f'<div class="col" style="flex:1">{render(rows[cut:])}<div class="verdict" style="font-size:18.5px;padding:14px 22px;line-height:1.6">مجمل الربح <b>{pc(GP/NET*100,1)}</b> · الموظفون <b>{pc(EMPT/NET*100,1)}</b> · الإشغال <b>{pc(OCCT/NET*100,1)}</b> · صافي النتيجة <b>{f(NETR)} ر.س ({pc(NETR/NET*100,1)})</b>. بسيناريو تكلفة جرد نوفمبر (30.4%) تصبح النتيجة <b>{f(NET-NET*NOV_ACT-FIX10)}</b> ر.س — أي أن الفترة رابحة حتى بالسيناريو المتحفظ.</div>'
+ +card(f'المصروفات من دراسة التعادل لحين اعتماد مسير ديسمبر والفواتير الفعلية. التسويق محذوف لديسمبر (وفر {f(MKT10)} ر.س في الفترة، 4,000 ر.س في الشهر).',15)+'</div></div>')
 # 11 purchases / inventory
 sl('المشتريات والمخزون','منصة حباق ورواء · 1–10 ديسمبر',kp([('مشتريات لانتيكو (آجل)',f(704),'ر.س · 30 نوفمبر–10 ديسمبر · 10 توريدات',G),('فواتير رواء','2','PO-20 + PO-21 · آجلة · تستحق 31 ديسمبر',G),
  ('مخزون أول الفترة',f(20375.43),'ر.س — جرد 30 نوفمبر المعتمد',BRN),('استهلاك نظري للفترة',f(C['cogs']),'ر.س من الوصفات (أصناف بوصفة)',MAR)])+
