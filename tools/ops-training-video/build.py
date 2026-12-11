@@ -125,6 +125,8 @@ SETUP_JS = r"""
     html,body{overflow:hidden!important;height:auto}
     html{background:#f5f0e8}
     #cam{position:fixed;top:0;left:0;width:100vw;transform-origin:0 0}
+    /* the page reveals modules on scroll (x-pre = shifted 26px down): keep every module in place */
+    .x-pre,.x-in{opacity:1!important;transform:none!important;transition:none!important}
     #vhl{position:absolute;z-index:50;pointer-events:none;border:5px solid #d9a441;border-radius:14px;
          box-shadow:0 0 0 9999px rgba(10,30,34,.42),0 0 28px 6px rgba(217,164,65,.65)}
     .vmark{background:rgba(255,208,90,.75);border-radius:3px;box-shadow:0 0 0 3px rgba(255,208,90,.75);color:#0b353c;font-weight:700}
