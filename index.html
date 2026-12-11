@@ -709,6 +709,7 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
         <div class="ni" onclick="go('custodyreport',this)" data-perm="reports"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>تقرير العهد المستلمة</div>
         <div class="ni" onclick="go('cashreceipts',this)" data-perm="cashreceipts"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>تقرير استلام النقدية<span class="nbdg" style="background:#2D6A4F">جديد</span></div>
         <div class="ni" onclick="go('delivery-settle',this)" data-perm="delivery-settle"><svg viewBox="0 0 24 24"><rect x="1" y="3" width="15" height="13" rx="1"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>تسوية تطبيقات التوصيل<span class="nbdg" style="background:#2D6A4F">جديد</span></div>
+        <div class="ni" onclick="go('b2b-sales',this)" data-perm="b2b-sales"><svg viewBox="0 0 24 24"><path d="M3 7h18v13H3z"/><path d="M8 7V4h8v3"/><line x1="3" y1="13" x2="21" y2="13"/></svg>مبيعات B2B (آجل)</div>
         <div class="ni" onclick="go('forecast',this)" data-perm="forecast"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l3-4 3 2 4-6"/><path d="M17 7h3v3"/></svg>التنبؤ والطلب<span class="nbdg" style="background:#2D6A4F">جديد</span></div>
         <div class="ni" onclick="go('backup',this)" data-perm="reports"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>نسخ احتياطي Excel</div>
         </div>
@@ -4943,6 +4944,12 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
         <div id="dlv-root"></div>
       </div>
 
+      <!-- ===== مبيعات B2B بالآجل: مؤسسة أعظم حباق وغيرها ===== -->
+      <div class="page" id="pg-b2b-sales">
+        <div class="ph"><h1>🤝 مبيعات B2B (آجل)</h1><p>فواتير البيع الآجل لعملاء الجملة، والدفعات المستلمة وكشف حساب كل عميل</p></div>
+        <div id="b2b-root"></div>
+      </div>
+
       <!-- ===== الوثائق المنتهية والقريبة: الواجهة تُرسم من src/modules/46-doc-expiry-core.js و47-doc-expiry.js ===== -->
       <div class="page" id="pg-doc-expiry">
         <div class="ph"><h1>📅 الوثائق المنتهية والقريبة</h1><p>إقامات وجوازات وكروت صحية وعقود ورخص عمل الموظفين ووثائق المنشأة الرسمية، مرتبة بحسب الاستعجال مع الغرامة المحتملة</p></div>
@@ -5611,15 +5618,15 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
 <script>
 // ===== PERMISSIONS =====
 var PERMS = {
-  branch_manager: ['plan90','dashboard','opening','closing','cashier','custody','visit','vreports','purchase','purchase-system','production','users','auditlog','reports','salesreport','custodyreport','opreports','hr-employees','hr-payroll','hr-eval','hr-advances','hr-violations','hr-schedule-dining','hr-schedule-kitchen','forms','finance','backup','revenue-receipt','costcards','breakeven','menu','monthlyreports','cashreceipts','accounting','inventory','fdash','forecast','expenses','maintenance','muni-guide','gov-fines','delivery-settle','menu-eng','doc-expiry','greviews'],
+  branch_manager: ['plan90','dashboard','opening','closing','cashier','custody','visit','vreports','purchase','purchase-system','production','users','auditlog','reports','salesreport','custodyreport','opreports','hr-employees','hr-payroll','hr-eval','hr-advances','hr-violations','hr-schedule-dining','hr-schedule-kitchen','forms','finance','backup','revenue-receipt','costcards','breakeven','menu','monthlyreports','cashreceipts','accounting','inventory','fdash','forecast','expenses','maintenance','muni-guide','gov-fines','delivery-settle','menu-eng','doc-expiry','greviews','b2b-sales'],
   cashier: ['dashboard','opening','closing','cashier','custody','forms','revenue-receipt','maintenance'],
   shift_supervisor: ['dashboard','opening','closing','cashier','custody','forms','revenue-receipt','maintenance','opreports'],
   visit_supervisor: ['visit','vreports','hr-violations','maintenance','muni-guide','gov-fines'],
   store_manager: ['dashboard','inventory','purchase','production','forecast','maintenance'],
   hr_manager: ['dashboard','hr-employees','hr-payroll','hr-eval','hr-advances','hr-violations','hr-schedule-dining','hr-schedule-kitchen','doc-expiry'],
   purchases_rep: ['purchase-system','purchase','expenses'],
-  accountant: ['reports','revenue-receipt','custody','cashreceipts','custodyreport','salesreport','purchase-system','finance','monthlyreports','backup','accounting','inventory','fdash','forecast','expenses','delivery-settle'],
-  finance_manager: ['plan90','reports','cashier','revenue-receipt','custody','cashreceipts','custodyreport','salesreport','purchase','purchase-system','production','finance','monthlyreports','backup','accounting','inventory','fdash','forecast','expenses','maintenance','delivery-settle']
+  accountant: ['reports','revenue-receipt','custody','cashreceipts','custodyreport','salesreport','purchase-system','finance','monthlyreports','backup','accounting','inventory','fdash','forecast','expenses','delivery-settle','b2b-sales'],
+  finance_manager: ['plan90','reports','cashier','revenue-receipt','custody','cashreceipts','custodyreport','salesreport','purchase','purchase-system','production','finance','monthlyreports','backup','accounting','inventory','fdash','forecast','expenses','maintenance','delivery-settle','b2b-sales']
 };
 PERMS.owner_viewer = PERMS.branch_manager.filter(function(k){return k!=='users';});
 var ROLE_NAMES = {
@@ -5682,7 +5689,7 @@ var PERM_CATALOG=[
    {k:'add:violation',t:'تسجيل مخالفة فقط (دون تعديل الموجود)',cap:1}]},
  {id:'fin',icon:'💼',title:'المالية والمحاسبة',items:[
    {k:'accounting',t:'المحاسبة العامة (عرض)'},{k:'finance',t:'تقارير P&L الشهرية'},{k:'monthlyreports',t:'التقارير المالية الشهرية'},{k:'reports',t:'التقارير الشاملة'},
-   {k:'salesreport',t:'تقرير المبيعات'},{k:'custodyreport',t:'تقرير العهد المستلمة'},{k:'cashreceipts',t:'تقرير استلام النقدية'},{k:'forecast',t:'التنبؤ والطلب'},{k:'backup',t:'نسخ احتياطي Excel'},{k:'delivery-settle',t:'تسوية تطبيقات التوصيل (عرض فقط — الكتابة لمدير الفرع)'},
+   {k:'salesreport',t:'تقرير المبيعات'},{k:'custodyreport',t:'تقرير العهد المستلمة'},{k:'cashreceipts',t:'تقرير استلام النقدية'},{k:'forecast',t:'التنبؤ والطلب'},{k:'backup',t:'نسخ احتياطي Excel'},{k:'b2b-sales',t:'مبيعات B2B بالآجل (عملاء الجملة)'},{k:'delivery-settle',t:'تسوية تطبيقات التوصيل (عرض فقط — الكتابة لمدير الفرع)'},
    {k:'edit:accounting',t:'إضافة قيود وحسابات في المحاسبة',cap:1},{k:'admin:accounting',t:'إعدادات المحاسبة وإقفال الفترات',cap:1},
    {k:'edit:reports',t:'رفع وحذف التقارير المالية الشهرية',cap:1},
    {k:'edit:finance',t:'تعديل البيانات المالية المحفوظة (تقفيل وإيرادات ومشتريات وقيود)',cap:1},{k:'delete:finance',t:'حذف البيانات المالية',cap:1,danger:1},
@@ -37394,6 +37401,215 @@ try{i18nAdd(null,{
   "زيادة":"increase"
 });}catch(e){}
 /*i18n:end*/
+})();
+
+</script>
+<script>/* module: 64-b2b-sales.js */
+/* module: b2b-sales — مبيعات B2B بالآجل (عملاء الجملة) — المجموعات b2b_customers و b2b_sales و b2b_payments */
+(function(){
+var B={cust:[],sales:[],pays:[],cur:null,tab:'stmt',loaded:false,saleLines:null};
+window.B2B=B;
+function $(id){return document.getElementById(id);}
+function n2(v){return (Number(v)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function r2(v){return Math.round((Number(v)||0)*100)/100;}
+function td(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function canView(){return !!window.CU&&typeof hasPage==='function'&&hasPage('b2b-sales');}
+function canEdit(){return canView()&&CU.role!=='owner_viewer'&&(CU.role==='branch_manager'||(typeof finCanEdit==='function'&&finCanEdit()));}
+function canDel(){return canView()&&CU.role!=='owner_viewer'&&(CU.role==='branch_manager'||(typeof finCanDelete==='function'&&finCanDelete()));}
+// منتجات B2B الافتراضية (الأسعار شاملة الضريبة) — يمكن إدخال بند حر بسعر مختلف
+var PRODUCTS=[
+  {name:'عجين نابولي (مادة خام)',unit:'وحدة 100 جم',price:1.25},
+  {name:'خبز فوكاتشا (باتش)',unit:'باتش',price:18}
+];
+function load(){
+  return Promise.all([
+    db.collection('b2b_customers').get(),
+    db.collection('b2b_sales').get(),
+    db.collection('b2b_payments').get()
+  ]).then(function(r){
+    function arr(s){var a=[];s.forEach(function(d){var x=d.data();x._id=d.id;a.push(x);});return a;}
+    B.cust=arr(r[0]).sort(function(a,b){return String(a.name).localeCompare(String(b.name),'ar');});
+    B.sales=arr(r[1]);B.pays=arr(r[2]);B.loaded=true;
+    if(!B.cur||!B.cust.some(function(c){return c._id===B.cur;}))B.cur=B.cust.length?B.cust[0]._id:null;
+  });
+}
+function custSales(id){return B.sales.filter(function(s){return s.customerId===id;});}
+function custPays(id){return B.pays.filter(function(p){return p.customerId===id;});}
+function totals(id){
+  var s=0,p=0;custSales(id).forEach(function(x){s+=Number(x.total)||0;});custPays(id).forEach(function(x){p+=Number(x.amount)||0;});
+  return {sales:r2(s),paid:r2(p),bal:r2(s-p)};
+}
+function audit(a,coll,id,sum){try{if(typeof sdAuditLog==='function')sdAuditLog(a,coll,id,sum);}catch(e){}}
+function build(){
+  var root=$('b2b-root');if(!root)return;
+  root.innerHTML='<div id="b2b-body"></div>';
+}
+function render(){
+  var body=$('b2b-body');if(!body)return;
+  var h='';
+  if(!B.cust.length){
+    h+='<div class="card"><p>لا يوجد عملاء B2B بعد.</p>'+(canEdit()?'<button class="btn bp" onclick="B2B.newCust()">➕ إضافة عميل</button>':'')+'</div>';
+    body.innerHTML=h;return;
+  }
+  h+='<div class="card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">'
+    +'<div class="fr" style="margin:0;min-width:220px"><label>العميل</label><select id="b2b-cust" onchange="B2B.pick(this.value)">'
+    +B.cust.map(function(c){var t=totals(c._id);return '<option value="'+esc(c._id)+'"'+(c._id===B.cur?' selected':'')+'>'+esc(c.name)+' — المستحق '+n2(t.bal)+'</option>';}).join('')
+    +'</select></div>'
+    +(canEdit()?'<button class="btn bo bsm" onclick="B2B.newCust()">➕ عميل جديد</button>':'')
+    +'</div>';
+  var c=B.cust.filter(function(x){return x._id===B.cur;})[0];
+  var t=totals(c._id);
+  h+='<div class="card"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">'
+    +'<div class="sc"><div style="font-size:11px;color:var(--tl)">إجمالي المبيعات (شامل الضريبة)</div><div style="font-size:20px;font-weight:900" dir="ltr">'+n2(t.sales)+'</div></div>'
+    +'<div class="sc"><div style="font-size:11px;color:var(--tl)">المدفوع</div><div style="font-size:20px;font-weight:900;color:var(--s)" dir="ltr">'+n2(t.paid)+'</div></div>'
+    +'<div class="sc"><div style="font-size:11px;color:var(--tl)">المستحق على العميل</div><div style="font-size:20px;font-weight:900;color:'+(t.bal>0?'var(--r)':'var(--s)')+'" dir="ltr">'+n2(t.bal)+'</div></div>'
+    +'</div>'
+    +'<div style="font-size:11px;color:var(--tl);margin-top:8px">'+esc(c.name)+(c.phone?' · '+esc(c.phone):'')+(c.vatNo?' · الرقم الضريبي '+esc(c.vatNo):'')+(c.note?' · '+esc(c.note):'')+'</div></div>';
+  h+='<div class="tabs" style="margin:10px 0">'
+    +['stmt:📒 كشف الحساب','sale:🧾 فاتورة بيع','pay:💵 دفعة مستلمة'].map(function(x){var p=x.split(':');return '<button class="tab'+(B.tab===p[0]?' active':'')+'" onclick="B2B.setTab(\''+p[0]+'\')">'+p[1]+'</button>';}).join('')
+    +'</div>';
+  if(B.tab==='stmt')h+=stmtHtml(c);
+  else if(B.tab==='sale')h+=saleFormHtml(c);
+  else h+=payFormHtml(c);
+  body.innerHTML=h;
+  if(B.tab==='sale')recalc();
+}
+function rowsFor(id){
+  var rows=[];
+  custSales(id).forEach(function(s){rows.push({k:'s',date:s.date,ts:s.createdAt||'',ref:s.number||'',desc:(s.lines||[]).map(function(l){return l.name+' ×'+l.qty;}).join('، ')+(s.note?' — '+s.note:''),debit:Number(s.total)||0,credit:0,id:s._id});});
+  custPays(id).forEach(function(p){rows.push({k:'p',date:p.date,ts:p.createdAt||'',ref:p.ref||'دفعة',desc:(p.method||'')+(p.note?' — '+p.note:''),debit:0,credit:Number(p.amount)||0,id:p._id});});
+  rows.sort(function(a,b){return String(a.date).localeCompare(String(b.date))||String(a.ts).localeCompare(String(b.ts));});
+  var bal=0;rows.forEach(function(r){bal=r2(bal+r.debit-r.credit);r.bal=bal;});
+  return rows;
+}
+function stmtHtml(c){
+  var rows=rowsFor(c._id);
+  var h='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>كشف حساب — '+esc(c.name)+'</b>'
+    +'<span><button class="btn bo bsm" onclick="B2B.csv()">⬇️ CSV</button> <button class="btn bo bsm" onclick="B2B.print()">🖨️ طباعة</button></span></div>'
+    +'<div style="overflow-x:auto"><table class="dt"><thead><tr><th>التاريخ</th><th>المرجع</th><th>البيان</th><th>مدين (مبيعات)</th><th>دائن (مدفوع)</th><th>الرصيد</th><th></th></tr></thead><tbody>';
+  if(!rows.length)h+='<tr><td colspan="7" style="text-align:center;color:var(--tl)">لا توجد حركات</td></tr>';
+  rows.forEach(function(r){
+    h+='<tr><td dir="ltr">'+esc(r.date)+'</td><td>'+esc(r.ref)+'</td><td>'+esc(r.desc)+'</td><td dir="ltr">'+(r.debit?n2(r.debit):'')+'</td><td dir="ltr">'+(r.credit?n2(r.credit):'')+'</td><td dir="ltr"><b>'+n2(r.bal)+'</b></td>'
+      +'<td>'+(canDel()?'<button class="btn bd3 bsm" onclick="B2B.del(\''+r.k+'\',\''+esc(r.id)+'\')">🗑</button>':'')+'</td></tr>';
+  });
+  h+='</tbody></table></div>';
+  var t=totals(c._id);
+  h+='<div style="margin-top:8px;font-size:11px;color:var(--tl)">الأسعار شاملة ضريبة القيمة المضافة 15% · قبل الضريبة '+n2(t.sales/1.15)+' · الضريبة '+n2(t.sales-t.sales/1.15)+'</div></div>';
+  return h;
+}
+function saleFormHtml(c){
+  if(!canEdit())return '<div class="card">ليس لديك صلاحية التعديل.</div>';
+  if(!B.saleLines)B.saleLines=[{prod:0,qty:1,price:PRODUCTS[0].price}];
+  var h='<div class="card"><b>فاتورة بيع آجل — '+esc(c.name)+'</b><div class="fg2" style="margin-top:8px">'
+    +'<div class="fr"><label>التاريخ</label><input type="date" id="b2b-sd" value="'+td()+'"></div>'
+    +'<div class="fr"><label>رقم الفاتورة (اختياري)</label><input id="b2b-sn" placeholder="يُولَّد تلقائيًا"></div></div>'
+    +'<table class="dt"><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر (شامل)</th><th>الإجمالي</th><th></th></tr></thead><tbody>';
+  B.saleLines.forEach(function(l,i){
+    h+='<tr><td><select onchange="B2B.lp('+i+',this.value)">'+PRODUCTS.map(function(p,j){return '<option value="'+j+'"'+(l.prod===j?' selected':'')+'>'+esc(p.name)+' — '+esc(p.unit)+'</option>';}).join('')
+      +'<option value="-1"'+(l.prod===-1?' selected':'')+'>بند حر…</option></select>'
+      +(l.prod===-1?'<input style="margin-top:4px;width:100%" placeholder="اسم البند" value="'+esc(l.name||'')+'" oninput="B2B.lf('+i+',\'name\',this.value)">':'')+'</td>'
+      +'<td><input type="number" min="0" step="any" style="width:80px" value="'+l.qty+'" oninput="B2B.lf('+i+',\'qty\',this.value)"></td>'
+      +'<td><input type="number" min="0" step="any" style="width:90px" value="'+l.price+'" oninput="B2B.lf('+i+',\'price\',this.value)"></td>'
+      +'<td dir="ltr" id="b2b-lt'+i+'">0.00</td><td><button class="btn bd3 bsm" onclick="B2B.lrm('+i+')">✕</button></td></tr>';
+  });
+  h+='</tbody></table><button class="btn bo bsm" style="margin:6px 0" onclick="B2B.ladd()">➕ بند</button>'
+    +'<div class="fr"><label>ملاحظات</label><input id="b2b-snote" placeholder="مثال: توصيل 10-12"></div>'
+    +'<div style="font-weight:700;margin:6px 0" id="b2b-stot"></div>'
+    +'<button class="btn bp" onclick="B2B.saveSale()">💾 حفظ الفاتورة</button></div>';
+  return h;
+}
+function payFormHtml(c){
+  if(!canEdit())return '<div class="card">ليس لديك صلاحية التعديل.</div>';
+  var t=totals(c._id);
+  return '<div class="card"><b>دفعة مستلمة من '+esc(c.name)+'</b> <span style="font-size:11px;color:var(--tl)">(المستحق الحالي '+n2(t.bal)+')</span><div class="fg2" style="margin-top:8px">'
+    +'<div class="fr"><label>التاريخ</label><input type="date" id="b2b-pd" value="'+td()+'"></div>'
+    +'<div class="fr"><label>المبلغ</label><input type="number" step="any" min="0" id="b2b-pa" value="'+(t.bal>0?t.bal:'')+'"></div>'
+    +'<div class="fr"><label>طريقة الاستلام</label><select id="b2b-pm"><option>تحويل بنكي</option><option>نقدًا</option><option>شبكة</option></select></div>'
+    +'<div class="fr"><label>مرجع / ملاحظة</label><input id="b2b-pn"></div></div>'
+    +'<button class="btn bs" onclick="B2B.savePay()">💾 تسجيل الدفعة</button></div>';
+}
+function recalc(){
+  var tot=0;
+  (B.saleLines||[]).forEach(function(l,i){var v=r2((Number(l.qty)||0)*(Number(l.price)||0));tot+=v;var e=$('b2b-lt'+i);if(e)e.textContent=n2(v);});
+  tot=r2(tot);var e=$('b2b-stot');
+  if(e)e.textContent='الإجمالي شامل الضريبة: '+n2(tot)+' — قبل الضريبة '+n2(tot/1.15)+' — الضريبة '+n2(tot-tot/1.15);
+  return tot;
+}
+B.pick=function(id){B.cur=id;B.saleLines=null;render();};
+B.setTab=function(t){B.tab=t;render();};
+B.lp=function(i,v){v=Number(v);var l=B.saleLines[i];l.prod=v;if(v>=0){l.price=PRODUCTS[v].price;}render();};
+B.lf=function(i,f,v){B.saleLines[i][f]=f==='name'?v:v;recalc();};
+B.ladd=function(){B.saleLines.push({prod:0,qty:1,price:PRODUCTS[0].price});render();};
+B.lrm=function(i){B.saleLines.splice(i,1);if(!B.saleLines.length)B.saleLines=[{prod:0,qty:1,price:PRODUCTS[0].price}];render();};
+B.newCust=function(){
+  if(!canEdit())return;
+  var name=prompt('اسم العميل (المنشأة):');if(!name||!name.trim())return;
+  var phone=prompt('رقم الجوال (اختياري):')||'';
+  var vat=prompt('الرقم الضريبي (اختياري):')||'';
+  var doc={name:name.trim(),phone:phone.trim(),vatNo:vat.trim(),createdAt:new Date().toISOString(),createdBy:CU.name||''};
+  db.collection('b2b_customers').add(doc).then(function(r){audit('create','b2b_customers',r.id,'إضافة عميل B2B — '+doc.name);B.cur=r.id;return load();}).then(render).catch(function(e){alert('تعذر الحفظ: '+e.message);});
+};
+B.saveSale=function(){
+  if(!canEdit())return;
+  var date=$('b2b-sd').value;if(!date){alert('اختر التاريخ');return;}
+  var lines=[];
+  for(var i=0;i<B.saleLines.length;i++){
+    var l=B.saleLines[i],name=l.prod>=0?PRODUCTS[l.prod].name:(l.name||'').trim();
+    var unit=l.prod>=0?PRODUCTS[l.prod].unit:'';
+    var q=Number(l.qty),p=Number(l.price);
+    if(!name||!(q>0)||!(p>=0)){alert('أكمل بيانات البنود (الاسم والكمية والسعر)');return;}
+    lines.push({name:name,unit:unit,qty:q,price:p,total:r2(q*p)});
+  }
+  var total=r2(lines.reduce(function(a,l){return a+l.total;},0));
+  var c=B.cust.filter(function(x){return x._id===B.cur;})[0];
+  var num=($('b2b-sn').value||'').trim();
+  if(!num){var mx=0;B.sales.forEach(function(s){var m=/^B2B-(\d+)$/.exec(s.number||'');if(m)mx=Math.max(mx,+m[1]);});num='B2B-'+String(mx+1).padStart(4,'0');}
+  var doc={customerId:c._id,customerName:c.name,date:date,number:num,lines:lines,total:total,vat:r2(total-total/1.15),subtotal:r2(total/1.15),note:($('b2b-snote').value||'').trim(),createdAt:new Date().toISOString(),createdBy:CU.name||''};
+  db.collection('b2b_sales').add(doc).then(function(r){audit('create','b2b_sales',r.id,'فاتورة B2B '+num+' — '+c.name+' — '+n2(total));B.saleLines=null;B.tab='stmt';return load();}).then(render).catch(function(e){alert('تعذر الحفظ: '+e.message);});
+};
+B.savePay=function(){
+  if(!canEdit())return;
+  var amt=Number($('b2b-pa').value),date=$('b2b-pd').value;
+  if(!date||!(amt>0)){alert('أدخل التاريخ والمبلغ');return;}
+  var c=B.cust.filter(function(x){return x._id===B.cur;})[0];
+  var doc={customerId:c._id,customerName:c.name,date:date,amount:r2(amt),method:$('b2b-pm').value,note:($('b2b-pn').value||'').trim(),ref:'دفعة',createdAt:new Date().toISOString(),createdBy:CU.name||''};
+  db.collection('b2b_payments').add(doc).then(function(r){audit('create','b2b_payments',r.id,'دفعة B2B من '+c.name+' — '+n2(amt));B.tab='stmt';return load();}).then(render).catch(function(e){alert('تعذر الحفظ: '+e.message);});
+};
+B.del=function(k,id){
+  if(!canDel())return;
+  if(!confirm('حذف هذا السجل نهائيًا؟'))return;
+  var coll=k==='s'?'b2b_sales':'b2b_payments';
+  db.collection(coll).doc(id).delete().then(function(){audit('delete',coll,id,'حذف سجل B2B');return load();}).then(render).catch(function(e){alert('تعذر الحذف: '+e.message);});
+};
+function stmtText(){
+  var c=B.cust.filter(function(x){return x._id===B.cur;})[0];if(!c)return null;
+  return {c:c,rows:rowsFor(c._id),t:totals(c._id)};
+}
+B.csv=function(){
+  var s=stmtText();if(!s)return;
+  var out=['التاريخ,المرجع,البيان,مدين,دائن,الرصيد'];
+  s.rows.forEach(function(r){out.push([r.date,r.ref,'"'+String(r.desc).replace(/"/g,'""')+'"',r.debit||'',r.credit||'',r.bal].join(','));});
+  var blob=new Blob(['﻿'+out.join('\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='statement-'+s.c.name+'.csv';a.click();
+};
+B.print=function(){
+  var s=stmtText();if(!s)return;
+  var w=window.open('','_blank');if(!w){alert('اسمح بالنوافذ المنبثقة للطباعة');return;}
+  var rows=s.rows.map(function(r){return '<tr><td>'+esc(r.date)+'</td><td>'+esc(r.ref)+'</td><td>'+esc(r.desc)+'</td><td>'+(r.debit?n2(r.debit):'')+'</td><td>'+(r.credit?n2(r.credit):'')+'</td><td><b>'+n2(r.bal)+'</b></td></tr>';}).join('');
+  w.document.write('<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>كشف حساب '+esc(s.c.name)+'</title><style>body{font-family:Cairo,Tahoma,sans-serif;padding:20px}table{width:100%;border-collapse:collapse;font-size:12px}th{background:#7B2B35;color:#fff;padding:6px}td{border:1px solid #ddd;padding:5px;text-align:center}</style></head><body><h2>كشف حساب — '+esc(s.c.name)+'</h2><p>إجمالي المبيعات '+n2(s.t.sales)+' · المدفوع '+n2(s.t.paid)+' · <b>المستحق '+n2(s.t.bal)+'</b> (شامل ضريبة القيمة المضافة 15%)</p><table><thead><tr><th>التاريخ</th><th>المرجع</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody>'+rows+'</tbody></table></body></html>');
+  w.document.close();w.focus();setTimeout(function(){w.print();},300);
+};
+B.init=function(){
+  build();
+  var body=$('b2b-body');if(body)body.innerHTML='<div style="text-align:center;padding:24px;color:var(--tl)">⏳ جارٍ التحميل…</div>';
+  return load().then(render).catch(function(e){var b=$('b2b-body');if(b)b.innerHTML='<div class="card" style="color:var(--r)">تعذّر التحميل: '+esc(e.message)+(/permission/i.test(e.message)?'<br><span style="color:var(--t);font-size:12px">يلزم نشر قواعد Firestore للمجموعات الثلاث: <b dir="ltr">b2b_customers, b2b_sales, b2b_payments</b> (بنفس قاعدة مجموعة <b dir="ltr">delivery_apps</b>)، ثم أعد فتح الصفحة.</span>':'')+'</div>';});
+};
+var _go=window.go;
+if(typeof _go==='function')window.go=function(pid){
+  var r=_go.apply(this,arguments);
+  if(pid==='b2b-sales'&&canView()){try{B.init();}catch(e){console.error(e);}}
+  return r;
+};
 })();
 
 </script>
