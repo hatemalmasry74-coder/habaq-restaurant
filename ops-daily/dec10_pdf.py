@@ -29,20 +29,26 @@ def grouped(cats,a,b,w=1680,h=470,la='1–10 نوفمبر',lb='1–10 ديسمب
     o.append(f'<line x1="0" y1="{bot}" x2="{w}" y2="{bot}" stroke="{LINE}" stroke-width="2"/>')
     leg=f'<div style="display:flex;gap:30px;font-size:22px;font-weight:700;justify-content:center"><span><span style="display:inline-block;width:22px;height:22px;background:#C9B8A6;border-radius:5px;vertical-align:middle"></span> {la}</span><span><span style="display:inline-block;width:22px;height:22px;background:{MAR};border-radius:5px;vertical-align:middle"></span> {lb}</span></div>'
     return leg+f'<svg direction="ltr" style="direction:ltr" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{"".join(o)}</svg>'
-def mini_leg(parts,tot,fs=21):
-    return '<div style="display:flex;flex-direction:column;gap:9px">'+''.join(f'<div style="display:grid;grid-template-columns:22px 1fr 110px 74px;gap:10px;align-items:center;font-size:{fs}px;background:#fff;border-radius:10px;padding:7px 14px;border:1.5px solid {LINE}"><span style="width:20px;height:20px;border-radius:5px;background:{c}"></span><b>{a}</b><span style="text-align:left">{f(v)}</span><span style="text-align:left;color:{BRN}">{pc(v/tot*100,0)}</span></div>' for a,v,c in parts if v>0)+'</div>'
+def mini_leg(parts,tot,fs=21,cols=1):
+    return f'<div style="display:grid;grid-template-columns:repeat({cols},1fr);gap:9px">'+''.join(f'<div style="display:grid;grid-template-columns:22px 1fr 110px 74px;gap:10px;align-items:center;font-size:{fs}px;background:#fff;border-radius:10px;padding:7px 14px;border:1.5px solid {LINE}"><span style="width:20px;height:20px;border-radius:5px;background:{c}"></span><b>{a}</b><span style="text-align:left">{f(v)}</span><span style="text-align:left;color:{BRN}">{pc(v/tot*100,0)}</span></div>' for a,v,c in parts if v>0)+'</div>'
 # ---------- derived figures
 DAYS=10;MDAYS=31;FIX10=J['fixed']['total']*DAYS/MDAYS
 best=max(C['days'],key=lambda d:d['total']);worst=min(C['days'],key=lambda d:d['total'])
 NOV_ACT=0.304  # نسبة التكلفة الفعلية من جرد نوفمبر
-def adj(X):
+NEWP=1.25/1.15  # سعر عجين نابولي من لانتيكو (صافي) مقابل 1.00 في المنصة
+def adj(X,new=False):
     msk=sum(x['qty'] for x in X['items'] if x['name'].startswith('مسخن'))
-    chk=msk*50*24/1000;base=X['cogs_all'];w=(base+chk)*0.10
-    return dict(base=base,chk=chk,msk=msk,waste=w,tot=base+chk+w)
-AC,AP=adj(C),adj(P)
+    dq=sum(c['qty'] for c in X['cons'] if c['name'].startswith('عجينة جاهزة'))
+    chk=msk*50*24/1000;base=X['cogs_all'];dp=dq*(NEWP-1.0) if new else 0;w=(base+chk+dp)*0.10
+    return dict(base=base,chk=chk,msk=msk,dq=dq,dp=dp,waste=w,tot=base+chk+dp+w)
+AC,AP=adj(C,True),adj(P)
+LP=[x for x in J['pur'] if 'لانتيكو' in x['sup']];LT=sum(x['total'] for x in LP)
 RW_COST=427.0  # تكلفة الأصناف المسجلة في رواء (costPerUnit × الكمية) 1–10 ديسمبر
 NET=C['NET'];GP=NET-AC['tot'];NETR=GP-FIX10;NETR_P=P['NET']-AP['tot']-FIX10*1  # نفس الطريقة
 gapd=BE-C['avg']
+import collections as _c
+_g=lambda X:_c.Counter({'المخبوزات والمعجنات':sum(x['sales'] for x in X['items'] if any(k in x['name'] for k in ('مسخن','سباريلا','فيتا','بابكا','فوكاشيا','Focaccia')))})
+CC_,CN_=_g(C),_g(P)
 # 1 executive summary
 sl('الملخص التنفيذي','أول 10 أيام من ديسمبر 2026 مقارنة بنفس الفترة من نوفمبر · المصدر: رواء (المبيعات والأصناف) ومنصة حباق (التقفيلات والتكلفة والتشغيل)',kp([
  ('مبيعات الفترة',f(C['T']),f"ر.س شاملة الضريبة · نوفمبر {f(P['T'])} ({ch(C['T'],P['T'])})",MAR),
@@ -54,7 +60,7 @@ sl('الملخص التنفيذي','أول 10 أيام من ديسمبر 2026 م
  ('صافي النتيجة التقديرية',f(NETR),f"ر.س بعد {f(FIX10)} تكاليف ثابتة (10/31 من الشهر)",G if NETR>=0 else RD),
  ('فرق المنصة عن رواء',bd(C['plat']-C['T']),f"ر.س · {C['match']} أيام مطابقة من {DAYS}",AM)])+
  f'<div class="verdict" style="font-size:23px;line-height:1.75"><b>الخلاصة:</b> بداية ديسمبر هي الأقوى منذ الافتتاح: المبيعات {f(C["T"])} ر.س بنمو {(C["T"]/P["T"]-1)*100:.0f}% عن أول 10 أيام من نوفمبر، ومتوسط اليوم {f(C["avg"])} ر.س — على بُعد {f(gapd)} ر.س فقط من نقطة التعادل، و{C["above"]} أيام تجاوزتها (مقابل صفر في نوفمبر). '
- f'النتيجة التقديرية للفترة <b>{f(NETR)} ر.س</b> بتكلفة مواد {pc(AC["tot"]/NET*100,1)}. أهم المخاطر: <b>لا توجد أي فاتورة مشتريات مسجلة في ديسمبر</b> (لا في المنصة ولا في رواء) رغم استهلاك نحو {f(C["cons"][1]["qty"])} عجينة و{f(C["cons"][0]["qty"])} كوباً، و{CA["nore"]} وردية نقدية بلا إيصال، وعجز نقدي 81 ر.س يوم 10 ديسمبر.</div>')
+ f'النتيجة التقديرية للفترة <b>{f(NETR)} ر.س</b> بتكلفة مواد {pc(AC["tot"]/NET*100,1)}. <b>تم تغيير مورد العجين والخبز</b> إلى «لانتيكو للمطاعم»، والعجين الحالي أفضل بكثير من السابق بشهادة العملاء والشيف — وتزامن ذلك مع نمو المخبوزات <b>{(CC_["المخبوزات والمعجنات"]/CN_["المخبوزات والمعجنات"]-1)*100:.0f}%</b>. أهم المخاطر: مشتريات الأكواب والشاي والجبن وغيرها غير مسجلة منذ 28 نوفمبر، و{CA["nore"]} وردية نقدية بلا إيصال، وعجز نقدي 81 ر.س يوم 10 ديسمبر.</div>')
 # 2 daily sales
 sl('المبيعات اليومية','الأعمدة: مبيعات رواء · النقطة: تقفيلات المنصة · الخط: نقطة التعادل · أخضر فوق التعادل · برتقالي 80–100% · أحمر أقل',f'<div class="dchart">{daily([(d["day"],d["total"],d["plat"]) for d in C["days"]],1680,450,BE)}</div>'+
  kp([('أعلى يوم',f(best['total']),f"ر.س · {WD[best['wd']]} {dar(best['day'])}",G),('أقل يوم',f(worst['total']),f"ر.س · {WD[worst['wd']]} {dar(worst['day'])}",RD),
@@ -134,11 +140,11 @@ def qfmt(q,u):
     return f'{q:,.0f} {u}'
 cr=[(c['name'],qfmt(c['qty'],c['unit']),f(c['cost']),pc(c['cost']/C['cogs']*100,0)) for c in C['cons'][:11]]
 meth=[('تكلفة مسجلة في رواء',RW_COST,'#8A8178'),('وصفات المنصة',AC['base'],BRN),('المعتمدة في التقرير',AC['tot'],MAR),('سيناريو جرد نوفمبر (30.4%)',NET*NOV_ACT,RD)]
-sl('تكلفة المبيعات واستهلاك المواد','التكلفة المعتمدة = وصفات المنصة × أسعار المواد + تصحيح دجاج المسخن + مخصص هدر وفروقات 10%',
+sl('تكلفة المبيعات واستهلاك المواد','التكلفة المعتمدة = وصفات المنصة × أسعار المواد + تصحيح دجاج المسخن + سعر العجين الجديد + مخصص هدر وفروقات 10%',
  f'<div class="row" style="gap:30px"><div class="col" style="flex:1">{tbl(["المادة (استهلاك نظري)","الكمية","التكلفة ر.س","الحصة"],cr,"t sm",17)}</div><div class="col" style="flex:1.05">'
  f'<div class="h3" style="font-size:23px">أربع طرق لقياس التكلفة (ر.س · % من صافي المبيعات {f(NET)})</div>{vbars([(a,v) for a,v,_ in meth],860,285,[c for _,_,c in meth],sub=[pc(v/NET*100,1) for _,v,_ in meth],fs=22,lfs=18)}'+
  '<div class="card" style="padding:6px 26px;font-size:19px">'+''.join(f'<div class="plr{" tot" if t else ""}"><span>{a}</span><span>{b}</span></div>' for a,b,t in (
-  ('تكلفة الأصناف بالوصفات (مع تقدير الأصناف بلا وصفة)',f(AC['base']),0),(f'تصحيح دجاج المسخن: {f(AC["msk"])} حبة × 50 جم × 24 ر.س/كجم',f(AC['chk']),0),
+  ('تكلفة الأصناف بالوصفات (مع تقدير الأصناف بلا وصفة)',f(AC['base']),0),(f'تصحيح دجاج المسخن: {f(AC["msk"])} حبة × 50 جم × 24 ر.س/كجم',f(AC['chk']),0),(f'فرق سعر العجين الجديد: {f(AC["dq"])} حبة × {NEWP-1:.3f} ر.س',f(AC['dp']),0),
   ('مخصص هدر وفروقات جرد 10%',f(AC['waste']),0),('التكلفة المعتمدة',f'<b>{f(AC["tot"])} ({pc(AC["tot"]/NET*100,1)})</b>',1)))+'</div>'+
  card(f'<b style="color:{RD}">تكلفة رواء غير صالحة:</b> {f(RW_COST)} ر.س فقط لأن الأصناف المركبة بلا تكلفة مواد. <b style="color:{AM}">وصفة المسخن</b> فيها دجاج 0.1 جم فقط — يجب تصحيحها.',16,AM)+'</div></div>')
 # 10 income statement
@@ -155,7 +161,7 @@ add('<b>الإيرادات</b>',None,'h')
 add('مبيعات المحل (نقد وشبكة) — صافي',NET-APPS_N,'',P['NET']-APPS_P);add('مبيعات تطبيقات التوصيل — صافي',APPS_N,'',APPS_P)
 add(f'صافي المبيعات (ضريبة 15%: {f(C["T"]-NET)})',NET,'tot',P['NET'])
 add('<b>تكلفة المبيعات</b>',None,'h')
-add('مواد حسب الوصفات',AC['base'],'',AP['base']);add('تصحيح دجاج المسخن',AC['chk'],'',AP['chk']);add('مخصص هدر وفروقات 10%',AC['waste'],'',AP['waste'])
+add('مواد حسب الوصفات',AC['base'],'',AP['base']);add('تصحيح دجاج المسخن',AC['chk'],'',AP['chk']);add('فرق سعر العجين الجديد (لانتيكو)',AC['dp'],'',0.0);add('مخصص هدر وفروقات 10%',AC['waste'],'',AP['waste'])
 add('إجمالي تكلفة المبيعات',AC['tot'],'tot',AP['tot'])
 add('مجمل الربح',GP,'big',P['NET']-AP['tot'])
 add('<b>الإشغال والمرافق</b>',None,'h')
@@ -186,16 +192,17 @@ def render(rs):
 sp=[('تكلفة المواد',AC['tot'],'#B5523B'),('الموظفون',EMPT,MAR),('الإشغال والمرافق',OCCT,AM),('تشغيلية وإدارية',OPX,'#8A8178')]
 sl('قائمة الدخل التقديرية — 1 إلى 10 ديسمبر','ر.س · صافي قبل الضريبة · المصروفات الثابتة = الشهرية من دراسة نقطة التعادل × 10/31 · نوفمبر بنفس الطريقة',
  f'<div class="row" style="gap:26px;flex:0"><div class="col" style="flex:1">{render(rows[:cut])}'
- f'<div class="row" style="gap:16px;align-items:center"><div style="flex:0 0 215px">{donut(sp,215,0.55,(f(NET),"صافي"))}</div><div style="flex:1">{mini_leg(sp,NET,14)}</div></div></div>'
+ f'<div class="row" style="gap:16px;align-items:center"><div style="flex:0 0 175px">{donut(sp,175,0.55,(f(NET),"صافي"))}</div><div style="flex:1">{mini_leg(sp,NET,13,2)}</div></div></div>'
  f'<div class="col" style="flex:1">{render(rows[cut:])}<div class="verdict" style="font-size:18.5px;padding:14px 22px;line-height:1.6">مجمل الربح <b>{pc(GP/NET*100,1)}</b> · الموظفون <b>{pc(EMPT/NET*100,1)}</b> · الإشغال <b>{pc(OCCT/NET*100,1)}</b> · صافي النتيجة <b>{f(NETR)} ر.س ({pc(NETR/NET*100,1)})</b>. بسيناريو تكلفة جرد نوفمبر (30.4%) تصبح النتيجة <b>{f(NET-NET*NOV_ACT-FIX10)}</b> ر.س — المطعم الآن عند نقطة التعادل تقريباً.</div>'
  +card('المصروفات من دراسة التعادل لحين اعتماد مسير ديسمبر والفواتير الفعلية.',15)+'</div></div>')
 # 11 purchases / inventory
-sl('المشتريات والمخزون','منصة حباق ورواء · 1–10 ديسمبر',kp([('فواتير شراء في المنصة',str(len(J['pur'])),'فاتورة · آخرها 28 نوفمبر',RD),('مصروفات وفواتير في رواء','0','آخر مصروف Exp-27 · آخر شراء PO-19',RD),
+sl('المشتريات والمخزون','منصة حباق ورواء · 1–10 ديسمبر',kp([('مشتريات لانتيكو (آجل)',f(704),'ر.س · 30 نوفمبر–10 ديسمبر · 10 توريدات',G),('فاتورة رواء','PO-20','مكتملة · غير مدفوعة · تستحق 31 ديسمبر',G),
  ('مخزون أول الفترة',f(20375.43),'ر.س — جرد 30 نوفمبر المعتمد',BRN),('استهلاك نظري للفترة',f(C['cogs']),'ر.س من الوصفات (أصناف بوصفة)',MAR)])+
  f'<div class="row" style="gap:28px"><div class="col" style="flex:1"><div class="h3" style="font-size:24px">أعلى المواد سحباً من المخزون (نظرياً)</div>'+tbl(['المادة','الكمية','القيمة ر.س'],[(c['name'],qfmt(c['qty'],c['unit']),f(c['cost'])) for c in C['cons'][:8]],'t sm',18)+'</div><div class="col" style="flex:1">'+
- card(f'<b style="color:{RD}">لا مشتريات مسجلة منذ 28 نوفمبر:</b> بيع خلال 10 أيام ما يستهلك {f(C["cons"][1]["qty"])} عجينة و{f(C["cons"][0]["qty"])} كوباً ورقياً و{qfmt(C["cons"][3]["qty"],"جم")} شاي. إما أن الشراء تم ولم تُدخل فواتيره، أو أن المخزون يُستنزف بلا تعويض. في الحالتين يجب إدخال كل فاتورة في المنصة يوم الشراء — النقل لرواء يتم تلقائياً كل صباح.',17,RD)+
- card('<b style="color:'+G+'">تصحيح التسجيل في رواء (8 ديسمبر):</b> بناءً على قاعدة «المنتجات تسجل منتجات، والمصروف مصروف، والأدوات أدوات» نُقلت مصروفات «Direct Cost» إلى أوامر شراء (PO-13 إلى PO-19) وأُنشئ تصنيف «أدوات ومعدات» خمسة منتجات وثلاثة موردين، وحُذفت 7 مصروفات خاطئة.',17,G)+
- card('<b style="color:'+AM+'">جرد 30 نوفمبر:</b> سُجّل في المنصة (110 مادة) وفي رواء (COU-8، 108 أصناف) — وهو رصيد البداية لجرد 31 ديسمبر الذي سيقيس التكلفة الفعلية للشهر.',17,AM)+'</div></div>')
+ card(f'<b style="color:{G}">مورد جديد للعجين والخبز — لانتيكو للمطاعم:</b> عجين نابولي (520 وحدة × 100 جم بسعر 1.25 ر.س شامل) وخبز فوكاتشا (3 باتش = 18 حبة)، آجل بقيمة 704 ر.س. <b>العجين الحالي أفضل بكثير من السابق بشهادة العملاء والشيف</b>، بزيادة طفيفة في التكلفة ({NEWP:.3f} مقابل 1.00 ر.س للحبة).',17,G)+
+ card(f'<b style="color:{RD}">مشتريات أخرى غير مسجلة منذ 28 نوفمبر:</b> الأكواب ({f(C["cons"][0]["qty"])} كوباً) والشاي ({qfmt(C["cons"][3]["qty"],"جم")}) والجبن والأوراق — يجب إدخال كل فاتورة في المنصة يوم الشراء، والنقل لرواء تلقائي كل صباح.',16.5,RD)+
+ card('<b style="color:'+G+'">تصحيح التسجيل في رواء (8 ديسمبر):</b> بناءً على قاعدة «المنتجات تسجل منتجات، والمصروف مصروف، والأدوات أدوات» نُقلت مصروفات «Direct Cost» إلى أوامر شراء (PO-13 إلى PO-19) وأُنشئ تصنيف «أدوات ومعدات» وخمسة منتجات وثلاثة موردين، وحُذفت 7 مصروفات خاطئة.',16.5,G)+
+ '</div></div>')
 # 12 cash control
 nl=CA['list']
 sl('الرقابة على النقدية','إيصالات استلام الإيرادات في المنصة مقابل النقد في التقفيلات',kp([('النقد في التقفيلات',f(CA['cash_tot']),f"ر.س · {CA['cash_sh']} وردية فيها نقد",MAR),('إيصالات الاستلام',f(CA['rec_tot']),f"ر.س · {CA['rec']} إيصال",RD),('ورديات نقدية بلا إيصال',str(CA['nore']),f"بقيمة {f(CA['nore_cash'])} ر.س — 100% من النقد",RD),('عجز 10 ديسمبر',f(81),'ر.س نقد رواء 144 مقابل تقفيلة 63',RD)])+
@@ -214,10 +221,10 @@ sl('التشغيل والموارد البشرية','النماذج التشغي
 # 14 achievements
 ach=[('جرد 30 نوفمبر في النظامين','إدخال الجرد في المنصة (110 مادة) وفي رواء (COU-8)، مع قيد هدر اللبنة و6 مواد جديدة.',G),('تصحيح محاسبي في رواء','إعادة تصنيف المصروفات: منتجات البيع كمنتجات، والمصروف مصروف، والأدوات أدوات — 7 أوامر شراء جديدة وصور توثيق.',G),
  ('التقرير اليومي الآلي','10 تقارير يومية بلا انقطاع: المطابقة، الأصناف، الاستهلاك، النقد، فروق الأسعار.',G),('التقرير الشهري لنوفمبر','تقرير مالي وتشغيلي شامل بالتكلفة الفعلية من الجرد وقائمة دخل مفصلة.',MAR),
- ('أصناف ووصفات جديدة','إضافة «حليب زعفران» و«ليموناس» للمنصة وربطها برواء (بانتظار مقادير الوصفة).',MAR),('ربط الموردين والمنتجات','3 موردين جدد و5 منتجات وتصنيف «أدوات ومعدات» لضبط التكلفة.',MAR)]
+ ('أصناف ووصفات جديدة','إضافة «حليب زعفران» و«ليموناس» للمنصة وربطها برواء (بانتظار مقادير الوصفة).',MAR),('مورد جديد للعجين والخبز','الانتقال إلى «لانتيكو للمطاعم» بعجين نابولي أفضل بكثير بشهادة العملاء والشيف، وتسجيل توريداته في المنصة ورواء (PO-20 آجل).',G)]
 sl('أبرز أعمال الفترة','ما أنجزته نَسَق في الرقابة المالية والتحول الرقمي خلال 1–10 ديسمبر',f'<div class="fgrid">'+''.join(f'<div class="fc{" good" if c==G else ""}"><h3>{a}</h3><p>{b}</p></div>' for a,b,c in ach)+'</div>')
 # 15 recommendations
-recs=[('إدخال فواتير الشراء فوراً','لا فاتورة منذ 28 نوفمبر: إدخال كل مشتريات ديسمبر (العجين، الأكواب، الشاي، الدجاج…) في المنصة — تُنقل لرواء تلقائياً.','crit'),
+recs=[('إدخال فواتير الشراء فوراً','سُجّلت توريدات لانتيكو؛ وبقيت الأكواب والشاي والجبن والدجاج وغيرها منذ 28 نوفمبر — إدخالها في المنصة يوم الشراء.','crit'),
  ('النقد والإيصالات',f'{CA["nore"]} وردية نقدية بلا إيصال، وعجز 81 ر.س يوم 10 ديسمبر: إيصال يومي لكل وردية ومساءلة فورية عن أي عجز.','crit'),
  ('الوصول للتعادل يومياً',f'الفجوة {f(gapd)} ر.س فقط يومياً: عرض «شاي + معجنات» لرفع الفاتورة من {f(C["ticket"],2)} إلى 21+ ر.س، والتركيز على أيام الثلاثاء والسبت.',''),
  ('تطبيقات التوصيل','صفر مبيعات في ديسمبر — مراجعة تفعيل الحسابات في هنقرستيشن وكيتا ونينجا وأسعارها.',''),
