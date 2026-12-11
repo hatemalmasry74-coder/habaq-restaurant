@@ -4119,7 +4119,8 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
             <div class="fg2">
               <div class="fr"><label>تاريخ الدفعة *</label><input type="date" id="psp-date"></div>
               <div class="fr"><label>المورد *</label><select id="psp-supplier" data-search data-ss-source="PS_SUPPLIERS" data-ss-fields="phone,vatNo,category" onchange="pspLoadInvs()"><option value="">-- اختر المورد --</option></select></div>
-              <div class="fr"><label>طريقة السداد *</label><select id="psp-method"><option value="نقدي">نقدي</option><option value="بنكي">تحويل بنكي</option></select></div>
+              <div class="fr"><label>طريقة السداد *</label><select id="psp-method" onchange="pspTogglePayFrom()"><option value="نقدي">نقدي</option><option value="بنكي">تحويل بنكي</option></select></div>
+              <div class="fr" id="psp-payfrom-row" style="background:#FFF3E0;border:1px dashed #FF9800;border-radius:8px;padding:8px"><label>💵 من عهدة من؟ <span style="color:#B71C1C">*</span></label><select id="psp-payfrom"><option value="">-- اختر صاحب العهدة --</option></select><div style="font-size:10px;color:var(--tl);margin-top:2px">سيتم خصم المبلغ المدفوع نقداً من رصيد عهدته تلقائياً</div></div>
               <div class="fr"><label>المبلغ المدفوع *</label><input type="number" id="psp-amount" step="0.01" min="0.01" oninput="pspAllocSummary()"></div>
               <div class="fr"><label>رقم سند القبض / المرجع</label><input type="text" id="psp-ref" placeholder="REC-2026-001"></div>
             </div>
@@ -4944,7 +4945,7 @@ html[dir=ltr] .sg.open>.sgh .sgc{transform:rotate(90deg)}
         <div id="dlv-root"></div>
       </div>
 
-      <!-- ===== مبيعات B2B بالآجل: مؤسسة أعظم حباق وغيرها ===== -->
+      <!-- ===== مبيعات B2B بالآجل: عملاء الجملة والمؤسسات ===== -->
       <div class="page" id="pg-b2b-sales">
         <div class="ph"><h1>🤝 مبيعات B2B (آجل)</h1><p>فواتير البيع الآجل لعملاء الجملة، والدفعات المستلمة وكشف حساب كل عميل</p></div>
         <div id="b2b-root"></div>
@@ -17429,6 +17430,7 @@ function psInit(){
   var today=new Date().toISOString().slice(0,10);
   var elD=document.getElementById('psi-date');if(elD)elD.value=today;
   var elPD=document.getElementById('psp-date');if(elPD)elPD.value=today;
+  if(typeof pspTogglePayFrom==='function')pspTogglePayFrom();
   var elM=document.getElementById('psm-month');if(elM)elM.value=new Date().toISOString().slice(0,7);
   
   // إظهار/إخفاء حقل "من عهدة من" حسب طريقة السداد + تحميل قائمة أصحاب العهدة
@@ -17526,8 +17528,16 @@ function psiTogglePayFrom(){
   if(pm==='نقدي') psiLoadCustodyHolders();
 }
 
-function psiLoadCustodyHolders(){
-  var sel=document.getElementById('psi-payfrom');
+function pspTogglePayFrom(){
+  var m=document.getElementById('psp-method'),row=document.getElementById('psp-payfrom-row');
+  if(!m||!row)return;
+  var cash=m.value==='نقدي';
+  row.style.display=cash?'block':'none';
+  if(cash)psiLoadCustodyHolders('psp-payfrom');
+}
+
+function psiLoadCustodyHolders(selId){
+  var sel=document.getElementById(selId||'psi-payfrom');
   if(!sel) return;
   // محاولة الجلب من custody_users أو من قائمة العهدة
   db.collection('custody_users').orderBy('name').get().then(function(snap){
@@ -18976,7 +18986,7 @@ function pspRender(){
     return '<tr>'+
       '<td>'+psFmtDate(p.date)+'</td>'+
       '<td>'+psSupName(p.supplierId)+'</td>'+
-      '<td>'+p.method+'</td>'+
+      '<td>'+p.method+(p.paidFromCustody?' • '+esc(p.paidFromCustody):'')+'</td>'+
       '<td style="direction:ltr;text-align:left;font-weight:700;color:#1B5E20">'+psFmt(p.amount)+'</td>'+
       '<td>'+(inv?inv.number:'<span style="color:var(--tl)">على الحساب</span>')+'</td>'+
       '<td>'+(p.ref||'-')+'</td>'+
@@ -18989,7 +18999,19 @@ function pspRender(){
 function pspDelete(id){
   if(!psCanDelete())return;
   if(!confirm('حذف هذه الدفعة؟'))return;
+  var pd=PS_PAYMENTS.find(function(p){return p._id===id})||{};
   sdSafeDelete('purchases_payments',id,'حذف دفعة مورد').then(function(){
+    // عكس الخصم من العهدة: ننقص مبلغ هذه الدفعة من قيد العهدة المشترك، ونحذف القيد إذا لم يبقَ فيه مبلغ
+    if(pd.custodyLedgerId){
+      var lref=db.collection('custody_ledger').doc(pd.custodyLedgerId);
+      return lref.get().then(function(ld){
+        if(!ld.exists)return;
+        var left=Math.round((Number(ld.data().amount||0)-Number(pd.amount||0))*100)/100;
+        if(left>0.005)return lref.update({amount:left});
+        return sdSafeDelete('custody_ledger',pd.custodyLedgerId,'حذف قيد عهدة مرتبط بدفعة مورد');
+      }).catch(function(e){console.warn('custody unlink',e&&e.message);});
+    }
+  }).then(function(){
     PS_PAYMENTS=PS_PAYMENTS.filter(function(p){return p._id!==id});
     psLogAudit('delete_payment','حذف دفعة');
     psRefreshAll();alert('✅ تم الحذف');
@@ -19355,11 +19377,22 @@ function pspSave(){
   if(rem>0.01&&PSP_OPEN.length&&sum<openTotal-0.01){alert('لا يمكن حفظ دفعة غير موزّعة بينما توجد فواتير مفتوحة بقيمة '+psFmt(openTotal)+'.\nوزّع المبلغ على الفواتير (أو استخدم التوزيع التلقائي).');return;}
   if(rem>0.01&&!confirm('سيُسجَّل مبلغ '+psFmt(rem)+' كدفعة مقدمة على الحساب (رصيد دائن للمطعم لدى المورد) لعدم وجود فواتير مفتوحة تغطيه.\nهل الفاتورة المقابلة لم تُدخل بعد؟ متابعة؟'))return;
   var method=document.getElementById('psp-method').value,ref=document.getElementById('psp-ref').value.trim(),notes=document.getElementById('psp-notes').value.trim();
+  var payFrom=method==='نقدي'?((document.getElementById('psp-payfrom')||{}).value||''):'';
+  if(method==='نقدي'&&!payFrom){alert('⚠️ يجب تحديد "من عهدة من" عند السداد النقدي');var pf0=document.getElementById('psp-payfrom');if(pf0)pf0.focus();return;}
   var groupId='PAY-'+Date.now().toString(36).toUpperCase();
   var docs=allocs.map(function(a){return {date:d,supplierId:sup,method:method,amount:a.amount,invoiceId:a.invoiceId,ref:ref,notes:notes,groupId:groupId,groupTotal:amt,createdBy:CU._id,createdByName:CU.name,createdAt:firebase.firestore.FieldValue.serverTimestamp()};});
   if(rem>0.01)docs.push({date:d,supplierId:sup,method:method,amount:rem,invoiceId:null,ref:ref,notes:(notes?notes+' | ':'')+'دفعة مقدمة على الحساب',groupId:groupId,groupTotal:amt,onAccount:true,createdBy:CU._id,createdByName:CU.name,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   var btn=document.querySelector('#ps-pay-form-card .bp');if(btn){btn.disabled=true;btn.textContent='⏳ جارٍ الحفظ...';}
   var batch=db.batch();var refs=[];
+  // سداد نقدي: قيد واحد في حركات العهدة يخصم من رصيد صاحب العهدة (كما في فاتورة الشراء النقدية)، وكل دفعة تحمل معرّفه
+  if(payFrom){
+    var supN=psSupName(sup),ledRef=db.collection('custody_ledger').doc();
+    batch.set(ledRef,{date:d,person:payFrom,direction:'out',type:'expense',expenseType:'فاتورة',amount:amt,
+      note:'💳 سداد دفعة لمورد'+(supN?' — '+supN:'')+(ref?' | مرجع '+ref:''),reason:'سداد دفعة لمورد'+(supN?' '+supN:''),
+      supplierId:sup,supplierName:supN,paymentGroupId:groupId,recordedBy:CU.name,recordedById:CU._id,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    docs.forEach(function(x){x.paidFromCustody=payFrom;x.custodyLedgerId=ledRef.id;});
+  }
   docs.forEach(function(x){var r=db.collection('purchases_payments').doc();batch.set(r,x);refs.push(r);});
   batch.commit().then(function(){
     docs.forEach(function(x,i){var y=Object.assign({},x);y._id=refs[i].id;y.createdAt=null;PS_PAYMENTS.push(y);});
@@ -19374,6 +19407,8 @@ function pspReset(){
   document.getElementById('psp-date').value=new Date().toISOString().slice(0,10);
   document.getElementById('psp-supplier').value='';
   document.getElementById('psp-method').value='نقدي';
+  var pf=document.getElementById('psp-payfrom');if(pf)pf.value='';
+  pspTogglePayFrom();
   PSP_OPEN=[];var box=document.getElementById('psp-alloc-box');if(box)box.innerHTML='<div style="color:var(--tl);padding:6px">اختر المورد أولاً لعرض فواتيره المفتوحة</div>';
 }
 
@@ -19408,7 +19443,7 @@ function pspSettleHistoric(){
   ops.forEach(function(op){
     var p=op.orig;var gid=p.groupId||('SETTLE-'+p._id.slice(0,8).toUpperCase());
     var mk=function(amount,invoiceId,note){
-      var x={date:p.date||'',supplierId:p.supplierId,method:p.method||'',amount:amount,invoiceId:invoiceId,ref:p.ref||'',notes:(p.notes?p.notes+' | ':'')+note,groupId:gid,groupTotal:Number(p.amount||0),settledFrom:p._id,settledAt:firebase.firestore.FieldValue.serverTimestamp(),settledBy:CU.name,createdBy:p.createdBy||CU._id,createdByName:p.createdByName||CU.name,createdAt:p.createdAt||firebase.firestore.FieldValue.serverTimestamp()};
+      var x={date:p.date||'',supplierId:p.supplierId,method:p.method||'',paidFromCustody:p.paidFromCustody||'',custodyLedgerId:p.custodyLedgerId||'',amount:amount,invoiceId:invoiceId,ref:p.ref||'',notes:(p.notes?p.notes+' | ':'')+note,groupId:gid,groupTotal:Number(p.amount||0),settledFrom:p._id,settledAt:firebase.firestore.FieldValue.serverTimestamp(),settledBy:CU.name,createdBy:p.createdBy||CU._id,createdByName:p.createdByName||CU.name,createdAt:p.createdAt||firebase.firestore.FieldValue.serverTimestamp()};
       var r=db.collection('purchases_payments').doc();nb().set(r,x);n++;var y=Object.assign({},x);y._id=r.id;y.createdAt=null;y.settledAt=null;newDocs.push(y);
     };
     op.pieces.forEach(function(pc){mk(pc.amount,pc.invoiceId,'تسوية FIFO على الفاتورة '+pc.number);});
@@ -24988,7 +25023,7 @@ function accBuildInvoice(id,d,supName){
 function accBuildPayment(key,docs,supName){
   var amt=accR(docs.reduce(function(s,p){return s+(+p.amount||0);},0)),p0=docs[0];
   var acc=accCashOrBank(p0.method),isBank=accIsBankMethod(p0.method);
-  return {id:'auto_pay_'+key,date:p0.date,desc:'سداد للمورد '+supName+(p0.ref?' — مرجع '+p0.ref:''),ref:p0.ref||'',lines:[accL(accMapAcc('ap'),amt,0,docs.map(function(p){return p.number||'';}).filter(Boolean).join('، ')||'دفعة',{party:supName}),accL(acc,0,amt,isBank?'تحويل بنكي':'نقدي')],source:{type:'payment',id:key}};
+  return {id:'auto_pay_'+key,date:p0.date,desc:'سداد للمورد '+supName+(p0.ref?' — مرجع '+p0.ref:''),ref:p0.ref||'',lines:[accL(accMapAcc('ap'),amt,0,docs.map(function(p){return p.number||'';}).filter(Boolean).join('، ')||'دفعة',{party:supName}),accL(acc,0,amt,isBank?'تحويل بنكي':('نقدي'+(p0.paidFromCustody?' من عهدة '+p0.paidFromCustody:'')))],source:{type:'payment',id:key}};
 }
 function accBuildPayroll(id,d){
   if(BACC.payrollMode==='paid'){
