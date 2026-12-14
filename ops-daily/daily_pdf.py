@@ -89,7 +89,7 @@ sl('استلام الإيرادات النقدية','إيصالات الاستل
 # 5 prices & data quality
 pd_=[(x['name'],x['unit'],f(x['plat'],3),f(x['rewaa'],3),bd(x['rewaa']-x['plat'],3)) for x in J['pdiff']]
 fx=[(a,b,f(float(c or 0),2),'تم') for a,b,c,_ in J['fixed']]
-sl('الأسعار وجودة البيانات','',('<div class="h3">فروقات سعر الشراء (لكل وحدة رواء)</div>'+tbl(['المادة','الوحدة','المنصة','رواء (آخر شراء)','الفرق'],pd_,'t sm xs' if len(pd_)>6 else 't',15 if len(pd_)>6 else 19) if pd_ else '<div class="card">✔ الأسعار متطابقة.</div>')+
+sl('الأسعار وجودة البيانات','',('<div class="h3">فروقات سعر الشراء (لكل وحدة رواء)</div>'+tbl(['المادة','الوحدة','المنصة','رواء (آخر شراء)','الفرق'],pd_[:10],'t sm xs' if len(pd_)>6 else 't',15 if len(pd_)>6 else 19)+(f'<p class="note">و{len(pd_)-10} مواد أخرى بفروق أسعار.</p>' if len(pd_)>10 else '') if pd_ else '<div class="card">✔ الأسعار متطابقة.</div>')+
  (f'<div class="card" style="font-size:20px">مواد غير مرتبطة برواء: {"، ".join(J["unlinked"])}</div>' if J['unlinked'] else '')+
  ('<div class="h3">تقفيلات صُحّح تاريخها تلقائياً</div>'+tbl(['التاريخ المسجل','يوم العمل','المبلغ','الحالة'],fx,'t sm',18) if fx else '')+
  '<p class="note">رواء يحدّث سعر الشراء تلقائياً من آخر فاتورة؛ اعتماد السعر في المنصة يكون بقرار الإدارة.</p>')
