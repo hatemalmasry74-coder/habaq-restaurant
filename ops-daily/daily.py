@@ -22,6 +22,18 @@ for k,v in P['cashier_reports'].items():
 rj=os.path.join(H,'cache',f'rewaa_{DAY}.json')
 if not os.path.exists(rj): subprocess.run(['node','pull_days.js',MS,DAY,rj],cwd=os.path.join(H,'rw'),timeout=900)
 RW=json.load(open(rj))
+# fallback: a day whose sales summary failed to load takes it from the latest earlier cache that has it
+import glob
+for _f in sorted(glob.glob(os.path.join(H,'cache','rewaa_*.json')),reverse=True):
+    if _f==rj: continue
+    _miss=[d for d,x in RW['days'].items() if not (x.get('sum') or {}).get('totalSalesTaxInclusive')]
+    if not _miss: break
+    try: _o=json.load(open(_f))['days']
+    except Exception: continue
+    for d in _miss:
+        if (_o.get(d,{}).get('sum') or {}).get('totalSalesTaxInclusive'): RW['days'][d]['sum']=_o[d]['sum']
+_miss=[d for d,x in RW['days'].items() if not (x.get('sum') or {}).get('totalSalesTaxInclusive')]
+if _miss: print('WARN summary missing',_miss)
 f=lambda v,k:float(v.get(k) or 0)
 def pcl(day):
     p=defaultdict(float);n=0;ids=[]
